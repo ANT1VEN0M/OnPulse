@@ -31,11 +31,20 @@ object ServerTester {
         var engineRunning = false
         try {
             onProgress("Подготовка проверки: ${servers.size} серверов")
-            XrayEngine.startProbeBatch(servers.map { it.raw })
+            val batch = XrayEngine.buildProbeBatchConfig(servers.map { it.raw })
+            batch.errors.forEach { (index, reason) ->
+                val server = servers[index]
+                results.add(ServerTestResult(server, false, Long.MAX_VALUE, "Конфигурация отклонена: $reason"))
+            }
+            if (batch.validIndices.isEmpty()) {
+                return results.sortedBy { it.server.name }
+            }
+            XrayEngine.startProbeBatch(batch.config)
             engineRunning = true
             Thread.sleep(500)
 
             servers.forEachIndexed { index, server ->
+                if (index !in batch.validIndices) return@forEachIndexed
                 onProgress("Проверка ${index + 1}/${servers.size}: ${server.name}")
                 val times = mutableListOf<Long>()
                 val failures = mutableListOf<String>()
