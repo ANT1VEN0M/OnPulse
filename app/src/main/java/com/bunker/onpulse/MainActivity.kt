@@ -78,6 +78,7 @@ class MainActivity : ComponentActivity() {
                     val oldCount = importedServers.size
                     val merged = (importedServers + parsed).distinctBy { it.raw }
                     importedServers = merged
+                    if (selectedServerId == null) selectedServerId = parsed.firstOrNull()?.id
                     ServerConfigStore.save(getSharedPreferences("onpulse_ui", MODE_PRIVATE), merged)
                     importMessage = "Добавлено серверов: ${merged.size - oldCount}. Всего: ${merged.size}"
                 }
@@ -114,7 +115,6 @@ class MainActivity : ComponentActivity() {
                 theme = themes[selectedTheme],
                 selectedTheme = selectedTheme,
                 selectedTab = selectedTab,
-                selectedServerId = selectedServerId ?: importedServers.firstOrNull()?.id
                 onThemeSelected = {
                     selectedTheme = it
                     getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putInt("theme", it).apply()
