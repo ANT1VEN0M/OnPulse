@@ -166,7 +166,7 @@ class MainActivity : ComponentActivity() {
                 val passed = ServerTester.testAll(candidates) { status ->
                     VpnStatus.update(status, false)
                 }
-                val best = passed.firstOrNull()
+                val best = passed.firstOrNull { it.passed }
                 if (best == null) {
                     VpnStatus.update("Нет серверов, прошедших проверку Telegram, YouTube, ChatGPT и Gemini", false)
                 } else {
