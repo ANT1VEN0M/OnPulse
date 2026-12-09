@@ -54,8 +54,11 @@ class OnPulseVpnService : VpnService() {
                     .setSession("OnPulse")
                     .setMtu(1500)
                     .addAddress("10.111.0.1", 30)
+                    .addAddress("fd00:1111:1111::1", 126)
                     .addRoute("0.0.0.0", 0)
+                    .addRoute("::", 0)
                     .addDnsServer("1.1.1.1")
+                    .addDnsServer("2606:4700:4700::1111")
                     .establish() ?: error("Android не создал VPN-интерфейс")
                 tun = descriptor
 
