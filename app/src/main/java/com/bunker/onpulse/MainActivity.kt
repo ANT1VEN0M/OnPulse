@@ -6,6 +6,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -55,6 +57,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = android.graphics.Color.TRANSPARENT
+        window.navigationBarColor = android.graphics.Color.TRANSPARENT
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         permissionGranted = VpnService.prepare(this) == null
         setContent {
             var selectedTheme by remember { mutableIntStateOf(
@@ -113,8 +122,9 @@ private fun OnPulseApp(
                 Modifier.fillMaxSize()
                     .statusBarsPadding()
                     .navigationBarsPadding()
-                    .padding(horizontal = 22.dp, vertical = 14.dp)
+                    .padding(horizontal = 22.dp)
             ) {
+                Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Box(Modifier.size(48.dp).clip(CircleShape).background(theme.accentSoft), contentAlignment = Alignment.Center) {
                         Text("◈", color = theme.accent, fontSize = 28.sp)
@@ -128,17 +138,24 @@ private fun OnPulseApp(
                         Text("⚙", color = theme.text, fontSize = 25.sp)
                     }
                 }
-                Spacer(Modifier.height(34.dp))
-                when (selectedTab) {
-                    0 -> HomeContent(theme, permissionGranted, message, onVpnAction)
-                    1 -> SimplePanel(theme, "СЕРВЕРЫ", "Список серверов появится после подключения формата конфигураций.")
-                    2 -> SimplePanel(theme, "СТАТИСТИКА", "Здесь появятся скорость, трафик и время соединения.")
-                    else -> ThemePanel(theme, selectedTheme, onThemeSelected)
+                Spacer(Modifier.height(22.dp))
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                    ) {
+                        when (selectedTab) {
+                            0 -> HomeContent(theme, permissionGranted, message, onVpnAction)
+                            1 -> SimplePanel(theme, "СЕРВЕРЫ", "Список серверов появится после подключения формата конфигураций.", "Импорт конфигураций")
+                            2 -> SimplePanel(theme, "СТАТИСТИКА", "Здесь появятся скорость, трафик и время соединения.", "Статистика появится после подключения")
+                            else -> ThemePanel(theme, selectedTheme, onThemeSelected)
+                        }
+                        Spacer(Modifier.height(20.dp))
+                    }
                 }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(12.dp))
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                        .background(theme.surface.copy(alpha = 0.94f))
+                        .background(theme.surface.copy(alpha = 0.98f))
                         .border(1.dp, theme.muted.copy(alpha = 0.22f), RoundedCornerShape(28.dp))
                         .padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
@@ -163,9 +180,9 @@ private fun OnPulseApp(
 @Composable
 private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, message: String, onVpnAction: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(8.dp))
         Box(
-            Modifier.size(226.dp).clip(CircleShape)
+            Modifier.size(210.dp).clip(CircleShape)
                 .background(Brush.radialGradient(listOf(theme.accentSoft, theme.surface, theme.background)))
                 .border(2.dp, theme.accent.copy(alpha = 0.85f), CircleShape),
             contentAlignment = Alignment.Center
@@ -175,9 +192,9 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, message: 
                 Text("НЕ ПОДКЛЮЧЕНО", color = theme.text, fontSize = 13.sp, letterSpacing = 1.sp)
             }
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
         Text("ЗАЩИЩЁННОЕ СОЕДИНЕНИЕ", color = theme.muted, fontSize = 10.sp, letterSpacing = 2.sp)
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(18.dp))
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                 .background(theme.surface.copy(alpha = 0.9f))
@@ -190,7 +207,7 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, message: 
             Text(message, color = theme.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
             Text("›", color = theme.muted, fontSize = 28.sp)
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(20.dp))
         Button(
             onClick = onVpnAction,
             modifier = Modifier.fillMaxWidth(0.82f).height(62.dp),
@@ -205,11 +222,25 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, message: 
 }
 
 @Composable
-private fun SimplePanel(theme: PulseTheme, title: String, subtitle: String) {
-    Column(Modifier.fillMaxWidth().padding(top = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun SimplePanel(theme: PulseTheme, title: String, subtitle: String, hint: String) {
+    Column(Modifier.fillMaxWidth().padding(top = 38.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
-        Spacer(Modifier.height(18.dp))
-        Text(subtitle, color = theme.muted, fontSize = 14.sp)
+        Spacer(Modifier.height(24.dp))
+        Box(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                .background(theme.surface.copy(alpha = 0.94f))
+                .border(1.dp, theme.muted.copy(alpha = 0.22f), RoundedCornerShape(22.dp))
+                .padding(horizontal = 22.dp, vertical = 28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(if (title == "СЕРВЕРЫ") "◎" else "▥", color = theme.accent, fontSize = 38.sp)
+                Spacer(Modifier.height(14.dp))
+                Text(subtitle, color = theme.muted, fontSize = 14.sp, lineHeight = 22.sp)
+                Spacer(Modifier.height(18.dp))
+                Text(hint.uppercase(), color = theme.accent, fontSize = 10.sp, letterSpacing = 1.4.sp)
+            }
+        }
     }
 }
 
