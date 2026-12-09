@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import com.bunker.onpulse.vpn.OnPulseVpnService
 import com.bunker.onpulse.vpn.VpnStatus
+import com.bunker.onpulse.vpn.ServerTester
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.Canvas
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
     private var importedServers by mutableStateOf<List<ServerConfig>>(emptyList())
     private var selectedServerId by mutableStateOf<String?>(null)
     private var pendingConfig: String? = null
+    @Volatile private var isTestingServers = false
     private var importMessage by mutableStateOf<String?>(null)
     private val configPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -88,7 +90,7 @@ class MainActivity : ComponentActivity() {
     private val vpnPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             permissionGranted = result.resultCode == Activity.RESULT_OK
-            if (permissionGranted) pendingConfig?.let(::startVpn)
+            if (permissionGranted) runAutoSelection()
             else VpnStatus.update("Разрешение VPN не выдано", false)
         }
 
@@ -136,18 +138,48 @@ class MainActivity : ComponentActivity() {
     private fun pickConfigFile() { configPicker.launch(arrayOf("text/*", "application/octet-stream", "application/json")) }
 
     private fun requestVpnPermission() {
-        val config = importedServers.firstOrNull { it.id == selectedServerId } ?: importedServers.firstOrNull()
-        if (config == null) {
-            VpnStatus.update("Сначала импортируй конфигурацию на вкладке Серверы", false)
+        if (importedServers.isEmpty()) {
+            VpnStatus.update("Сначала импортируй серверы на вкладке Серверы", false)
             return
         }
-        pendingConfig = config.raw
+        if (isTestingServers) return
+        pendingConfig = "AUTO"
         val permissionIntent = VpnService.prepare(this)
         if (permissionIntent != null) vpnPermissionLauncher.launch(permissionIntent)
         else {
             permissionGranted = true
-            startVpn(config.raw)
+            runAutoSelection()
         }
+    }
+
+    private fun runAutoSelection() {
+        if (isTestingServers) return
+        val candidates = importedServers.toList()
+        if (candidates.isEmpty()) {
+            VpnStatus.update("Нет импортированных серверов", false)
+            return
+        }
+        isTestingServers = true
+        Thread {
+            try {
+                VpnStatus.update("Проверка серверов: 0/${candidates.size}", false)
+                val passed = ServerTester.testAll(candidates) { status ->
+                    VpnStatus.update(status, false)
+                }
+                val best = passed.firstOrNull()
+                if (best == null) {
+                    VpnStatus.update("Нет серверов, прошедших проверку Telegram, YouTube, ChatGPT и Gemini", false)
+                } else {
+                    selectedServerId = best.server.id
+                    VpnStatus.update("Лучший сервер: ${best.server.name} · ${best.averageMs} мс. Подключение…", false)
+                    startVpn(best.server.raw)
+                }
+            } catch (error: Throwable) {
+                VpnStatus.update("Ошибка проверки: ${error.message ?: "неизвестная ошибка"}", false)
+            } finally {
+                isTestingServers = false
+            }
+        }.start()
     }
 
     private fun startVpn(raw: String) {
@@ -274,13 +306,14 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
         Spacer(Modifier.height(8.dp))
         Box(
             Modifier.size(210.dp).clip(CircleShape)
+                .clickable(enabled = !message.startsWith("Проверка") && !message.contains("Подключение…")) { onVpnAction() }
                 .background(Brush.radialGradient(listOf(theme.accentSoft, theme.surface, theme.background)))
                 .border(2.dp, theme.accent.copy(alpha = 0.85f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 PowerGlyph(theme.accent, Modifier.size(76.dp))
-                Text(if (connected) "ПОДКЛЮЧЕНО" else "НЕ ПОДКЛЮЧЕНО", color = theme.text, fontSize = 13.sp, letterSpacing = 1.sp)
+                Text(if (connected) "ПОДКЛЮЧЕНО" else if (message.startsWith("Проверка")) "ПРОВЕРКА" else if (message.contains("Подключение…")) "ЗАПУСК" else "НЕ ПОДКЛЮЧЕНО", color = theme.text, fontSize = 13.sp, letterSpacing = 1.sp)
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -299,16 +332,13 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             Text("›", color = theme.muted, fontSize = 28.sp)
         }
         Spacer(Modifier.height(20.dp))
-        Button(
-            onClick = onVpnAction,
-            modifier = Modifier.fillMaxWidth(0.82f).height(62.dp),
-            shape = RoundedCornerShape(50),
-            colors = ButtonDefaults.buttonColors(containerColor = theme.accent)
-        ) {
-            Text(if (connected) "ОТКЛЮЧИТЬ VPN" else if (permissionGranted) "ПОДКЛЮЧИТЬ VPN" else "РАЗРЕШИТЬ VPN", color = Color.White, fontSize = 15.sp, letterSpacing = 1.sp)
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(if (connected) "Трафик проходит через выбранный сервер." else "Выбери сервер и нажми кнопку подключения.", color = theme.muted, fontSize = 11.sp)
+        Text(
+            if (connected) "Нажми на круг, чтобы отключиться."
+            else "Нажми на круг: тест серверов и автоматическое подключение.",
+            color = theme.muted,
+            fontSize = 11.sp,
+            lineHeight = 17.sp
+        )
     }
 }
 
