@@ -22,26 +22,16 @@ jobs:
       - name: Download official libXray Android artifact
         run: |
           mkdir -p app/libs
-          curl -fL --retry 3 --retry-delay 2 \
-            https://github.com/XTLS/libXray/releases/download/v26.11.9/libxray-android.zip \
-            -o /tmp/libxray-android.zip
+          curl -fL --retry 3 --retry-delay 2 https://github.com/XTLS/libXray/releases/download/v26.11.9/libxray-android.zip -o /tmp/libxray-android.zip
           unzip -q /tmp/libxray-android.zip -d /tmp/libxray-android
           AAR="$(find /tmp/libxray-android -type f -name '*.aar' -print -quit)"
           test -n "$AAR"
           cp "$AAR" app/libs/libXray.aar
-          echo "Using AAR: $AAR"
           unzip -p app/libs/libXray.aar classes.jar > /tmp/libxray-classes.jar
           echo "=== libXray public API ==="
           javap -classpath /tmp/libxray-classes.jar -public libXray.LibXray libXray.RunXrayRequest libXray.TestXrayRequest libXray.GetXrayStateResponse libXray.LibXrayInvokeRequest
           echo "=== packaged native libraries ==="
-          unzip -l app/libs/libXray.aar | grep -E 'jni/|\.so      - name: Build debug APK
-        run: gradle assembleDebug
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OnPulse-debug
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
- | head -80
+          unzip -l app/libs/libXray.aar | grep -E 'jni/|\.so' | head -80
       - name: Build debug APK
         run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
