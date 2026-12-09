@@ -11,6 +11,12 @@ import java.lang.reflect.Proxy
  * Reflection keeps the app source independent from gomobile's generated Java
  * signatures while still calling the official libXray Android bindings.
  */
+internal data class ProbeBatchBuild(
+    val config: String,
+    val validIndices: Set<Int>,
+    val errors: Map<Int, String>
+)
+
 internal object XrayEngine {
     private const val TAG = "OnPulse-Xray"
     private const val API_VERSION = 3
@@ -105,27 +111,37 @@ internal object XrayEngine {
      * its own local SOCKS port and outbound, so libXray is not restarted
      * between servers (repeated native start/stop was unstable on Android).
      */
-    fun buildProbeBatchConfig(shareLinks: List<String>): String {
+    fun buildProbeBatchConfig(shareLinks: List<String>): ProbeBatchBuild {
         require(shareLinks.isNotEmpty()) { "Нет серверов для проверки" }
         require(shareLinks.size <= 40000) { "Слишком много серверов для одной проверки" }
         val inbounds = JSONArray()
         val outbounds = JSONArray()
         val rules = JSONArray()
+        val validIndices = linkedSetOf<Int>()
+        val errors = linkedMapOf<Int, String>()
 
         shareLinks.forEachIndexed { index, link ->
-            val converted = invoke(
-                "convertShareLinksToXrayJson",
-                JSONObject().put("text", link)
-            )
+            val converted = try {
+                invoke(
+                    "convertShareLinksToXrayJson",
+                    JSONObject().put("text", link)
+                )
+            } catch (error: Exception) {
+                errors[index] = error.message ?: error.javaClass.simpleName
+                return@forEachIndexed
+            }
             val source = converted.optJSONArray("outbounds")
-                ?: error("Сервер #${index + 1}: libXray не вернул outbounds")
-            val primary = source.optJSONObject(0)?.let { JSONObject(it.toString()) }
-                ?: error("Сервер #${index + 1}: пустой outbound")
+            val primary = source?.optJSONObject(0)?.let { JSONObject(it.toString()) }
+            if (primary == null) {
+                errors[index] = "libXray не вернул рабочий outbound"
+                return@forEachIndexed
+            }
             val outboundTag = "probe-out-$index"
             val inboundTag = "probe-in-$index"
             val port = 20000 + index
             primary.put("tag", outboundTag)
             outbounds.put(primary)
+            validIndices.add(index)
 
             inbounds.put(
                 JSONObject()
@@ -143,16 +159,16 @@ internal object XrayEngine {
             )
         }
 
-        return JSONObject()
+        val config = JSONObject()
             .put("log", JSONObject().put("loglevel", "error"))
             .put("inbounds", inbounds)
             .put("outbounds", outbounds)
             .put("routing", JSONObject().put("rules", rules))
             .toString()
+        return ProbeBatchBuild(config, validIndices, errors)
     }
 
-    fun startProbeBatch(shareLinks: List<String>) {
-        val config = buildProbeBatchConfig(shareLinks)
+    fun startProbeBatch(config: String) {
         validate(config)
         start(config)
     }
