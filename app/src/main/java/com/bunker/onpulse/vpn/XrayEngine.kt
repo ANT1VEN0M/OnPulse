@@ -100,40 +100,59 @@ internal object XrayEngine {
             .toString()
     }
 
-    fun buildProbeConfig(shareLink: String): String {
-        val converted = invoke(
-            "convertShareLinksToXrayJson",
-            JSONObject().put("text", shareLink)
-        )
-        val source = converted.optJSONArray("outbounds")
-            ?: error("libXray не вернул outbounds")
+    /**
+     * Build one Xray instance for the whole test batch. Every candidate gets
+     * its own local SOCKS port and outbound, so libXray is not restarted
+     * between servers (repeated native start/stop was unstable on Android).
+     */
+    fun buildProbeBatchConfig(shareLinks: List<String>): String {
+        require(shareLinks.isNotEmpty()) { "Нет серверов для проверки" }
+        require(shareLinks.size <= 40000) { "Слишком много серверов для одной проверки" }
+        val inbounds = JSONArray()
         val outbounds = JSONArray()
-        for (i in 0 until source.length()) {
-            val item = source.optJSONObject(i) ?: continue
-            if (i == 0) item.put("tag", "proxy")
-            outbounds.put(item)
+        val rules = JSONArray()
+
+        shareLinks.forEachIndexed { index, link ->
+            val converted = invoke(
+                "convertShareLinksToXrayJson",
+                JSONObject().put("text", link)
+            )
+            val source = converted.optJSONArray("outbounds")
+                ?: error("Сервер #${index + 1}: libXray не вернул outbounds")
+            val primary = source.optJSONObject(0)?.let { JSONObject(it.toString()) }
+                ?: error("Сервер #${index + 1}: пустой outbound")
+            val outboundTag = "probe-out-$index"
+            val inboundTag = "probe-in-$index"
+            val port = 20000 + index
+            primary.put("tag", outboundTag)
+            outbounds.put(primary)
+
+            inbounds.put(
+                JSONObject()
+                    .put("tag", inboundTag)
+                    .put("listen", "127.0.0.1")
+                    .put("port", port)
+                    .put("protocol", "socks")
+                    .put("settings", JSONObject().put("auth", "noauth").put("udp", false))
+            )
+            rules.put(
+                JSONObject()
+                    .put("type", "field")
+                    .put("inboundTag", JSONArray().put(inboundTag))
+                    .put("outboundTag", outboundTag)
+            )
         }
-        require(outbounds.length() > 0) { "Пустая конфигурация сервера" }
-        val socks = JSONObject()
-            .put("tag", "probe-socks")
-            .put("listen", "127.0.0.1")
-            .put("port", 10808)
-            .put("protocol", "socks")
-            .put("settings", JSONObject().put("auth", "noauth").put("udp", false))
-        val rule = JSONObject()
-            .put("type", "field")
-            .put("inboundTag", JSONArray().put("probe-socks"))
-            .put("outboundTag", "proxy")
+
         return JSONObject()
             .put("log", JSONObject().put("loglevel", "error"))
-            .put("inbounds", JSONArray().put(socks))
+            .put("inbounds", inbounds)
             .put("outbounds", outbounds)
-            .put("routing", JSONObject().put("rules", JSONArray().put(rule)))
+            .put("routing", JSONObject().put("rules", rules))
             .toString()
     }
 
-    fun startProbe(shareLink: String) {
-        val config = buildProbeConfig(shareLink)
+    fun startProbeBatch(shareLinks: List<String>) {
+        val config = buildProbeBatchConfig(shareLinks)
         validate(config)
         start(config)
     }
