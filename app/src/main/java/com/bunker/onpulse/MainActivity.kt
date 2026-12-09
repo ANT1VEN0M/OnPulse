@@ -6,7 +6,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -18,6 +20,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,13 +57,18 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         permissionGranted = VpnService.prepare(this) == null
         setContent {
-            var selectedTheme by remember { mutableIntStateOf(0) }
+            var selectedTheme by remember { mutableIntStateOf(
+                getSharedPreferences("onpulse_ui", MODE_PRIVATE).getInt("theme", 0).coerceIn(0, themes.lastIndex)
+            ) }
             var selectedTab by remember { mutableIntStateOf(0) }
             OnPulseApp(
                 theme = themes[selectedTheme],
                 selectedTheme = selectedTheme,
                 selectedTab = selectedTab,
-                onThemeSelected = { selectedTheme = it },
+                onThemeSelected = {
+                    selectedTheme = it
+                    getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putInt("theme", it).apply()
+                },
                 onTabSelected = { selectedTab = it },
                 permissionGranted = permissionGranted,
                 message = message,
@@ -99,7 +109,12 @@ private fun OnPulseApp(
         Box(Modifier.fillMaxSize().background(
             Brush.verticalGradient(listOf(theme.background, theme.surface.copy(alpha = 0.72f), theme.background))
         )) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp)) {
+            Column(
+                Modifier.fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 22.dp, vertical = 14.dp)
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Box(Modifier.size(48.dp).clip(CircleShape).background(theme.accentSoft), contentAlignment = Alignment.Center) {
                         Text("◈", color = theme.accent, fontSize = 28.sp)
@@ -109,7 +124,9 @@ private fun OnPulseApp(
                         Text("OnPulse", color = theme.text, fontSize = 29.sp, fontWeight = FontWeight.Light)
                         Text("BUNKER NETWORK", color = theme.accent, fontSize = 10.sp, letterSpacing = 3.sp)
                     }
-                    Text("⚙", color = theme.text, fontSize = 25.sp)
+                    TextButton(onClick = { onTabSelected(3) }, contentPadding = PaddingValues(8.dp)) {
+                        Text("⚙", color = theme.text, fontSize = 25.sp)
+                    }
                 }
                 Spacer(Modifier.height(34.dp))
                 when (selectedTab) {
@@ -154,7 +171,7 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, message: 
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("⏻", color = theme.accent, fontSize = 76.sp, fontWeight = FontWeight.Light)
+                PowerGlyph(theme.accent, Modifier.size(76.dp))
                 Text("НЕ ПОДКЛЮЧЕНО", color = theme.text, fontSize = 13.sp, letterSpacing = 1.sp)
             }
         }
@@ -207,6 +224,7 @@ private fun ThemePanel(theme: PulseTheme, selected: Int, onSelect: (Int) -> Unit
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 6.dp)
                     .clip(RoundedCornerShape(18.dp))
+                    .clickable { onSelect(index) }
                     .background(item.surface)
                     .border(if (selected == index) 2.dp else 1.dp, if (selected == index) item.accent else item.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
                     .padding(16.dp),
@@ -222,5 +240,32 @@ private fun ThemePanel(theme: PulseTheme, selected: Int, onSelect: (Int) -> Unit
         }
         Spacer(Modifier.height(10.dp))
         Text("Темы: Signal Red · Ice · Stealth · Amber", color = theme.muted, fontSize = 11.sp)
+    }
+}
+
+ 
+@Composable
+private fun PowerGlyph(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val stroke = 4.dp.toPx()
+        val diameter = size.minDimension * 0.72f
+        val left = (size.width - diameter) / 2f
+        val top = (size.height - diameter) / 2f
+        drawArc(
+            color = color,
+            startAngle = 135f,
+            sweepAngle = 270f,
+            useCenter = false,
+            topLeft = Offset(left, top),
+            size = androidx.compose.ui.geometry.Size(diameter, diameter),
+            style = Stroke(width = stroke, cap = StrokeCap.Round)
+        )
+        drawLine(
+            color = color,
+            start = Offset(size.width / 2f, top - size.height * 0.03f),
+            end = Offset(size.width / 2f, size.height * 0.47f),
+            strokeWidth = stroke,
+            cap = StrokeCap.Round
+        )
     }
 }
