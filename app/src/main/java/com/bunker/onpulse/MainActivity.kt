@@ -3,10 +3,14 @@ package com.bunker.onpulse
 import android.app.Activity
 import android.net.VpnService
 import android.net.Uri
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.bunker.onpulse.vpn.OnPulseVpnService
+import com.bunker.onpulse.vpn.VpnStatus
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.Canvas
@@ -58,6 +62,8 @@ class MainActivity : ComponentActivity() {
     private var permissionGranted by mutableStateOf(false)
     private var message by mutableStateOf("VPN-движок ещё не подключён")
     private var importedServers by mutableStateOf<List<ServerConfig>>(emptyList())
+    private var selectedServerId by mutableStateOf<String?>(null)
+    private var pendingConfig: String? = null
     private var importMessage by mutableStateOf<String?>(null)
     private val configPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
@@ -81,7 +87,8 @@ class MainActivity : ComponentActivity() {
     private val vpnPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             permissionGranted = result.resultCode == Activity.RESULT_OK
-            message = if (permissionGranted) "Разрешение Android получено. Движок ещё не запущен." else "Разрешение VPN не выдано"
+            if (permissionGranted) pendingConfig?.let(::startVpn)
+            else VpnStatus.update("Разрешение VPN не выдано", false)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -95,7 +102,10 @@ class MainActivity : ComponentActivity() {
         }
         permissionGranted = VpnService.prepare(this) == null
         importedServers = ServerConfigStore.load(getSharedPreferences("onpulse_ui", MODE_PRIVATE))
+        selectedServerId = importedServers.firstOrNull()?.id
         setContent {
+            val runtimeMessage by VpnStatus.message.collectAsState()
+            val connected by VpnStatus.connected.collectAsState()
             var selectedTheme by remember { mutableIntStateOf(
                 getSharedPreferences("onpulse_ui", MODE_PRIVATE).getInt("theme", 0).coerceIn(0, themes.lastIndex)
             ) }
@@ -104,17 +114,21 @@ class MainActivity : ComponentActivity() {
                 theme = themes[selectedTheme],
                 selectedTheme = selectedTheme,
                 selectedTab = selectedTab,
+                selectedServerId = selectedServerId ?: importedServers.firstOrNull()?.id
                 onThemeSelected = {
                     selectedTheme = it
                     getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putInt("theme", it).apply()
                 },
                 onTabSelected = { selectedTab = it },
                 permissionGranted = permissionGranted,
-                message = message,
+                connected = connected,
+                message = runtimeMessage,
                 servers = importedServers,
+                selectedServerId = selectedServerId,
+                onServerSelected = { selectedServerId = it },
                 importMessage = importMessage,
                 onImport = ::pickConfigFile,
-                onVpnAction = ::requestVpnPermission
+                onVpnAction = { if (connected) stopVpn() else requestVpnPermission() }
             )
         }
     }
@@ -122,12 +136,30 @@ class MainActivity : ComponentActivity() {
     private fun pickConfigFile() { configPicker.launch(arrayOf("text/*", "application/octet-stream", "application/json")) }
 
     private fun requestVpnPermission() {
-        val intent = VpnService.prepare(this)
-        if (intent != null) vpnPermissionLauncher.launch(intent)
+        val config = importedServers.firstOrNull { it.id == selectedServerId } ?: importedServers.firstOrNull()
+        if (config == null) {
+            VpnStatus.update("Сначала импортируй конфигурацию на вкладке Серверы", false)
+            return
+        }
+        pendingConfig = config.raw
+        val permissionIntent = VpnService.prepare(this)
+        if (permissionIntent != null) vpnPermissionLauncher.launch(permissionIntent)
         else {
             permissionGranted = true
-            message = "Разрешение Android получено. Движок ещё не запущен."
+            startVpn(config.raw)
         }
+    }
+
+    private fun startVpn(raw: String) {
+        val intent = Intent(this, OnPulseVpnService::class.java)
+            .setAction(OnPulseVpnService.ACTION_START)
+            .putExtra(OnPulseVpnService.EXTRA_CONFIG, raw)
+        ContextCompat.startForegroundService(this, intent)
+    }
+
+    private fun stopVpn() {
+        val intent = Intent(this, OnPulseVpnService::class.java).setAction(OnPulseVpnService.ACTION_STOP)
+        startService(intent)
     }
 }
 
@@ -139,8 +171,11 @@ private fun OnPulseApp(
     onThemeSelected: (Int) -> Unit,
     onTabSelected: (Int) -> Unit,
     permissionGranted: Boolean,
+    connected: Boolean,
     message: String,
     servers: List<ServerConfig>,
+    selectedServerId: String?,
+    onServerSelected: (String) -> Unit,
     importMessage: String?,
     onImport: () -> Unit,
     onVpnAction: () -> Unit
@@ -196,11 +231,11 @@ private fun OnPulseApp(
                 Spacer(Modifier.height(22.dp))
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (selectedTab == 1) {
-                        ServersPanel(theme, servers, importMessage, onImport, Modifier.fillMaxSize())
+                        ServersPanel(theme, servers, selectedServerId, onServerSelected, importMessage, onImport, Modifier.fillMaxSize())
                     } else {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             when (selectedTab) {
-                                0 -> HomeContent(theme, permissionGranted, message, onVpnAction)
+                                0 -> HomeContent(theme, permissionGranted, connected, message, onVpnAction)
                                 2 -> SimplePanel(theme, "СТАТИСТИКА", "Здесь появятся скорость, трафик и время соединения.", "Статистика появится после подключения")
                                 else -> ThemePanel(theme, selectedTheme, onThemeSelected)
                             }
@@ -234,7 +269,7 @@ private fun OnPulseApp(
 }
 
 @Composable
-private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, message: String, onVpnAction: () -> Unit) {
+private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, onVpnAction: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(8.dp))
         Box(
@@ -245,7 +280,7 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, message: 
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 PowerGlyph(theme.accent, Modifier.size(76.dp))
-                Text("НЕ ПОДКЛЮЧЕНО", color = theme.text, fontSize = 13.sp, letterSpacing = 1.sp)
+                Text(if (connected) "ПОДКЛЮЧЕНО" else "НЕ ПОДКЛЮЧЕНО", color = theme.text, fontSize = 13.sp, letterSpacing = 1.sp)
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -270,10 +305,10 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, message: 
             shape = RoundedCornerShape(50),
             colors = ButtonDefaults.buttonColors(containerColor = theme.accent)
         ) {
-            Text(if (permissionGranted) "VPN РАЗРЕШЁН" else "РАЗРЕШИТЬ VPN", color = Color.White, fontSize = 15.sp, letterSpacing = 1.sp)
+            Text(if (connected) "ОТКЛЮЧИТЬ VPN" else if (permissionGranted) "ПОДКЛЮЧИТЬ VPN" else "РАЗРЕШИТЬ VPN", color = Color.White, fontSize = 15.sp, letterSpacing = 1.sp)
         }
         Spacer(Modifier.height(12.dp))
-        Text("Подключение станет доступно после интеграции движка.", color = theme.muted, fontSize = 11.sp)
+        Text(if (connected) "Трафик проходит через выбранный сервер." else "Выбери сервер и нажми кнопку подключения.", color = theme.muted, fontSize = 11.sp)
     }
 }
 
@@ -304,6 +339,8 @@ private fun SimplePanel(theme: PulseTheme, title: String, subtitle: String, hint
 private fun ServersPanel(
     theme: PulseTheme,
     servers: List<ServerConfig>,
+    selectedServerId: String?,
+    onServerSelected: (String) -> Unit,
     importMessage: String?,
     onImport: () -> Unit,
     modifier: Modifier = Modifier
@@ -344,8 +381,9 @@ private fun ServersPanel(
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
+                        .clickable { onServerSelected(server.id) }
                         .background(theme.surface.copy(alpha = 0.96f))
-                        .border(1.dp, theme.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
+                        .border(if (server.id == selectedServerId) 1.5.dp else 1.dp, if (server.id == selectedServerId) theme.accent else theme.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -354,7 +392,7 @@ private fun ServersPanel(
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(server.name, color = theme.text, fontSize = 14.sp, maxLines = 1)
+                        Text(server.name + if (server.id == selectedServerId) "  ✓" else "", color = theme.text, fontSize = 14.sp, maxLines = 1)
                         Spacer(Modifier.height(4.dp))
                         Text("${server.protocol}  •  ${server.address}:${server.port}", color = theme.muted, fontSize = 11.sp, maxLines = 1)
                     }
