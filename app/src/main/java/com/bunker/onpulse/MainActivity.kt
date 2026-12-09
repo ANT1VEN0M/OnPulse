@@ -15,6 +15,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -193,16 +195,17 @@ private fun OnPulseApp(
                 }
                 Spacer(Modifier.height(22.dp))
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    Column(
-                        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                    ) {
-                        when (selectedTab) {
-                            0 -> HomeContent(theme, permissionGranted, message, onVpnAction)
-                            1 -> ServersPanel(theme, servers, importMessage, onImport)
-                            2 -> SimplePanel(theme, "СТАТИСТИКА", "Здесь появятся скорость, трафик и время соединения.", "Статистика появится после подключения")
-                            else -> ThemePanel(theme, selectedTheme, onThemeSelected)
+                    if (selectedTab == 1) {
+                        ServersPanel(theme, servers, importMessage, onImport, Modifier.fillMaxSize())
+                    } else {
+                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                            when (selectedTab) {
+                                0 -> HomeContent(theme, permissionGranted, message, onVpnAction)
+                                2 -> SimplePanel(theme, "СТАТИСТИКА", "Здесь появятся скорость, трафик и время соединения.", "Статистика появится после подключения")
+                                else -> ThemePanel(theme, selectedTheme, onThemeSelected)
+                            }
+                            Spacer(Modifier.height(20.dp))
                         }
-                        Spacer(Modifier.height(20.dp))
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -302,35 +305,44 @@ private fun ServersPanel(
     theme: PulseTheme,
     servers: List<ServerConfig>,
     importMessage: String?,
-    onImport: () -> Unit
+    onImport: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Column(Modifier.fillMaxWidth().padding(top = 30.dp)) {
-        Text("СЕРВЕРЫ", color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
-        Spacer(Modifier.height(20.dp))
+    LazyColumn(
+        modifier = modifier,
+        contentPadding = PaddingValues(top = 30.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item(key = "servers_title") {
+            Text("СЕРВЕРЫ", color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
+        }
+        item(key = "servers_count") {
+            Text("СОХРАНЕНО: ${servers.size}", color = theme.muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+        }
         if (servers.isEmpty()) {
-            Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
-                    .background(theme.surface.copy(alpha = 0.94f))
-                    .border(1.dp, theme.muted.copy(alpha = 0.22f), RoundedCornerShape(22.dp))
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text("◎", color = theme.accent, fontSize = 38.sp)
-                Spacer(Modifier.height(14.dp))
-                Text("Пока нет серверов", color = theme.text, fontSize = 17.sp)
-                Spacer(Modifier.height(8.dp))
-                Text("Импортируй файл со ссылками или Base64-подпиской. Серверы сохранятся на устройстве.", color = theme.muted, fontSize = 13.sp, lineHeight = 20.sp)
-                Spacer(Modifier.height(20.dp))
-                Button(onClick = onImport, colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
-                    Text("ИМПОРТ КОНФИГУРАЦИЙ", color = Color.White)
+            item(key = "servers_empty") {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                        .background(theme.surface.copy(alpha = 0.94f))
+                        .border(1.dp, theme.muted.copy(alpha = 0.22f), RoundedCornerShape(22.dp))
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("◎", color = theme.accent, fontSize = 38.sp)
+                    Spacer(Modifier.height(14.dp))
+                    Text("Пока нет серверов", color = theme.text, fontSize = 17.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Импортируй файл со ссылками или Base64-подпиской. Серверы сохранятся на устройстве.", color = theme.muted, fontSize = 13.sp, lineHeight = 20.sp)
+                    Spacer(Modifier.height(20.dp))
+                    Button(onClick = onImport, colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
+                        Text("ИМПОРТ КОНФИГУРАЦИЙ", color = Color.White)
+                    }
                 }
             }
         } else {
-            Text("СОХРАНЕНО: ${servers.size}", color = theme.muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
-            Spacer(Modifier.height(12.dp))
-            servers.forEach { server ->
+            items(servers, key = { it.id }) { server ->
                 Row(
-                    Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                    Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
                         .background(theme.surface.copy(alpha = 0.96f))
                         .border(1.dp, theme.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
@@ -348,13 +360,16 @@ private fun ServersPanel(
                     }
                 }
             }
-            Button(onClick = onImport, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
-                Text("ДОБАВИТЬ КОНФИГУРАЦИИ", color = Color.White)
+            item(key = "servers_import_more") {
+                Button(onClick = onImport, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
+                    Text("ДОБАВИТЬ КОНФИГУРАЦИИ", color = Color.White)
+                }
             }
         }
         if (importMessage != null) {
-            Spacer(Modifier.height(12.dp))
-            Text(importMessage, color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+            item(key = "servers_import_message") {
+                Text(importMessage, color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+            }
         }
     }
 }
