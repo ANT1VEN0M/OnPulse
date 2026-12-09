@@ -25,51 +25,69 @@ object ServerTester {
         servers: List<ServerConfig>,
         onProgress: (String) -> Unit
     ): List<ServerTestResult> {
+        if (servers.isEmpty()) return emptyList()
+
         val results = mutableListOf<ServerTestResult>()
-        servers.forEachIndexed { index, server ->
-            onProgress("Проверка ${index + 1}/${servers.size}: ${server.name}")
-            var engineRunning = false
-            val times = mutableListOf<Long>()
-            val failures = mutableListOf<String>()
-            try {
-                XrayEngine.startProbe(server.raw)
-                engineRunning = true
-                Thread.sleep(250)
+        var engineRunning = false
+        try {
+            onProgress("Подготовка проверки: ${servers.size} серверов")
+            XrayEngine.startProbeBatch(servers.map { it.raw })
+            engineRunning = true
+            Thread.sleep(500)
+
+            servers.forEachIndexed { index, server ->
+                onProgress("Проверка ${index + 1}/${servers.size}: ${server.name}")
+                val times = mutableListOf<Long>()
+                val failures = mutableListOf<String>()
+                val proxyPort = 20000 + index
+
                 targets.forEach { (name, endpoint) ->
-                    val started = System.nanoTime()
-                    val connection = URL(endpoint).openConnection(
-                        Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", 10808))
-                    ) as HttpURLConnection
+                    var connection: HttpURLConnection? = null
                     try {
+                        val started = System.nanoTime()
+                        connection = URL(endpoint).openConnection(
+                            Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", proxyPort))
+                        ) as HttpURLConnection
                         connection.requestMethod = "GET"
-                        connection.connectTimeout = 2500
-                        connection.readTimeout = 2500
+                        connection.connectTimeout = 3500
+                        connection.readTimeout = 3500
                         connection.instanceFollowRedirects = true
                         connection.setRequestProperty("User-Agent", "OnPulse-Android/1.0")
                         val status = connection.responseCode
                         val elapsed = (System.nanoTime() - started) / 1_000_000
                         if (status in 200..399) times.add(elapsed)
                         else failures.add("$name: HTTP $status")
+                    } catch (error: Exception) {
+                        failures.add("$name: ${error.message ?: error.javaClass.simpleName}")
                     } finally {
-                        connection.disconnect()
+                        runCatching { connection?.disconnect() }
                     }
                 }
-            } catch (error: Throwable) {
-                failures.add(error.message ?: error.javaClass.simpleName)
-            } finally {
-                if (engineRunning) XrayEngine.stop()
-            }
-            val passed = failures.isEmpty() && times.size == targets.size
-            val average = if (times.isEmpty()) Long.MAX_VALUE else times.average().toLong()
-            results.add(
-                ServerTestResult(
-                    server = server,
-                    passed = passed,
-                    averageMs = average,
-                    detail = if (passed) "Все сервисы доступны" else failures.joinToString("; ")
+
+                val passed = failures.isEmpty() && times.size == targets.size
+                val average = if (times.isEmpty()) Long.MAX_VALUE else times.average().toLong()
+                results.add(
+                    ServerTestResult(
+                        server = server,
+                        passed = passed,
+                        averageMs = average,
+                        detail = if (passed) "Все сервисы доступны" else failures.joinToString("; ")
+                    )
                 )
-            )
+            }
+        } catch (error: Exception) {
+            val reason = error.message ?: error.javaClass.simpleName
+            servers.forEach { server ->
+                if (results.none { it.server.id == server.id }) {
+                    results.add(ServerTestResult(server, false, Long.MAX_VALUE, "Ошибка запуска проверки: $reason"))
+                }
+            }
+        } finally {
+            if (engineRunning) XrayEngine.stop()
         }
-        return results.sortedWith(compareByDescending<ServerTestResult> { it.passed }.thenBy { it.averageMs })
+
+        return results.sortedWith(
+            compareByDescending<ServerTestResult> { it.passed }.thenBy { it.averageMs }
+        )
     }
 }
