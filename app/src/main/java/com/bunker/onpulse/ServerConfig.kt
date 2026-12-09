@@ -74,7 +74,7 @@ object ServerConfigParser {
             }
         }
         if (host.isBlank() || port !in 1..65535) return null
-        val name = uri.fragment?.let(Uri::decode).orEmpty().ifBlank { "$protocol — $host" }
+        val name = uri.fragment?.let { Uri.decode(it) }.orEmpty().ifBlank { "$protocol — $host" }
         ServerConfig(UUID.randomUUID().toString(), name, protocol, host, port, raw)
     }.getOrNull()
 
