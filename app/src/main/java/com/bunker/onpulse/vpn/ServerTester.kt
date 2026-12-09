@@ -70,6 +70,6 @@ object ServerTester {
                 )
             )
         }
-        return results.filter { it.passed }.sortedBy { it.averageMs }
+        return results.sortedWith(compareByDescending<ServerTestResult> { it.passed }.thenBy { it.averageMs })
     }
 }
