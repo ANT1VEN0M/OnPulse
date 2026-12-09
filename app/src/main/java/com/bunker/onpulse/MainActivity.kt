@@ -249,9 +249,12 @@ private fun OnPulseApp(
             ) {
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Box(Modifier.size(48.dp).clip(CircleShape).background(theme.accentSoft), contentAlignment = Alignment.Center) {
-                        Text("◈", color = theme.accent, fontSize = 28.sp)
-                    }
+                    Image(
+                        painter = painterResource(id = R.drawable.onpulse_logo),
+                        contentDescription = "OnPulse",
+                        modifier = Modifier.size(48.dp).clip(CircleShape),
+                        contentScale = ContentScale.Crop
+                    )
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text("OnPulse", color = theme.text, fontSize = 29.sp, fontWeight = FontWeight.Light)
