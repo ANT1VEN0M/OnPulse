@@ -31,6 +31,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -261,7 +262,7 @@ private fun OnPulseApp(
                         Text("BUNKER NETWORK", color = theme.accent, fontSize = 10.sp, letterSpacing = 3.sp)
                     }
                     TextButton(onClick = { onTabSelected(3) }, contentPadding = PaddingValues(8.dp)) {
-                        Text("⚙", color = theme.text, fontSize = 25.sp)
+                        DepthIcon("⚙", theme.accent, Modifier.size(38.dp))
                     }
                 }
                 Spacer(Modifier.height(22.dp))
@@ -287,13 +288,13 @@ private fun OnPulseApp(
                         .padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    listOf("⌂" to "Главная", "▤" to "Серверы", "▥" to "Статистика", "▦" to "Ещё").forEachIndexed { index, pair ->
+                    listOf("⌂" to "Главная", "▤" to "Серверы", "▥" to "Статистика", "⚙" to "Ещё").forEachIndexed { index, pair ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.weight(1f)
                         ) {
                             TextButton(onClick = { onTabSelected(index) }, contentPadding = PaddingValues(2.dp)) {
-                                Text(pair.first, color = if (selectedTab == index) theme.accent else theme.muted, fontSize = 23.sp)
+                                DepthIcon(pair.first, if (selectedTab == index) theme.accent else theme.muted, Modifier.size(34.dp))
                             }
                             Text(pair.second, color = if (selectedTab == index) theme.accent else theme.muted, fontSize = 10.sp)
                         }
@@ -330,7 +331,7 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
                 .padding(18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("⬡", color = theme.accent, fontSize = 28.sp)
+            DepthIcon("⌁", theme.accent, Modifier.size(42.dp))
             Spacer(Modifier.width(14.dp))
             Text(message, color = theme.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
             Text("›", color = theme.muted, fontSize = 28.sp)
@@ -359,7 +360,7 @@ private fun SimplePanel(theme: PulseTheme, title: String, subtitle: String, hint
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(if (title == "СЕРВЕРЫ") "◎" else "▥", color = theme.accent, fontSize = 38.sp)
+                DepthIcon(if (title == "СЕРВЕРЫ") "◎" else "▥", theme.accent, Modifier.size(58.dp))
                 Spacer(Modifier.height(14.dp))
                 Text(subtitle, color = theme.muted, fontSize = 14.sp, lineHeight = 22.sp)
                 Spacer(Modifier.height(18.dp))
@@ -399,7 +400,7 @@ private fun ServersPanel(
                         .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("◎", color = theme.accent, fontSize = 38.sp)
+                    DepthIcon("◎", theme.accent, Modifier.size(58.dp))
                     Spacer(Modifier.height(14.dp))
                     Text("Пока нет серверов", color = theme.text, fontSize = 17.sp)
                     Spacer(Modifier.height(8.dp))
@@ -421,9 +422,7 @@ private fun ServersPanel(
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.size(38.dp).clip(CircleShape).background(theme.accentSoft), contentAlignment = Alignment.Center) {
-                        Text("◈", color = theme.accent, fontSize = 20.sp)
-                    }
+                    DepthIcon("◈", theme.accent, Modifier.size(42.dp))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(server.name + if (server.id == selectedServerId) "  ✓" else "", color = theme.text, fontSize = 14.sp, maxLines = 1)
@@ -463,7 +462,7 @@ private fun ThemePanel(theme: PulseTheme, selected: Int, onSelect: (Int) -> Unit
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(Modifier.size(34.dp).clip(CircleShape).background(item.accent))
+                Box(Modifier.size(34.dp).shadow(7.dp, CircleShape).clip(CircleShape).background(Brush.linearGradient(listOf(Color.White.copy(alpha = 0.28f), item.accent, item.surface))).border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape))
                 Spacer(Modifier.width(14.dp))
                 Text(item.name, color = item.text, modifier = Modifier.weight(1f), fontSize = 13.sp)
                 Text(if (selected == index) "ВЫБРАНО" else "ПРИМЕНИТЬ", color = item.accent, fontSize = 10.sp)
@@ -477,6 +476,46 @@ private fun ThemePanel(theme: PulseTheme, selected: Int, onSelect: (Int) -> Unit
 }
 
  
+
+@Composable
+private fun DepthIcon(glyph: String, accent: Color, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .shadow(9.dp, RoundedCornerShape(13.dp))
+            .clip(RoundedCornerShape(13.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF454A52), Color(0xFF202329), Color(0xFF101216))))
+            .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(13.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            drawRoundRect(
+                brush = Brush.linearGradient(
+                    listOf(Color.White.copy(alpha = 0.20f), Color.Transparent),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height * 0.72f)
+                ),
+                size = size,
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(13.dp.toPx())
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    listOf(accent.copy(alpha = 0.24f), Color.Transparent),
+                    center = Offset(size.width * 0.5f, size.height * 0.78f),
+                    radius = size.minDimension * 0.58f
+                ),
+                radius = size.minDimension * 0.58f,
+                center = Offset(size.width * 0.5f, size.height * 0.78f)
+            )
+        }
+        Text(
+            text = glyph,
+            color = Color.White,
+            fontSize = if (glyph.length > 1) 15.sp else 21.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
 @Composable
 private fun PowerGlyph(color: Color, modifier: Modifier = Modifier) {
     Canvas(modifier) {
