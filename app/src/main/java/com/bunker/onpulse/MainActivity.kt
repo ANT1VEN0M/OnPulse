@@ -168,7 +168,8 @@ class MainActivity : ComponentActivity() {
                 }
                 val best = passed.firstOrNull { it.passed }
                 if (best == null) {
-                    VpnStatus.update("Нет серверов, прошедших проверку Telegram, YouTube, ChatGPT и Gemini", false)
+                    val reason = passed.firstOrNull()?.detail ?: "Проверка не вернула результатов"
+                    VpnStatus.update("Нет прошедших серверов (${passed.size}/${candidates.size}). Причина: $reason", false)
                 } else {
                     selectedServerId = best.server.id
                     VpnStatus.update("Лучший сервер: ${best.server.name} · ${best.averageMs} мс. Подключение…", false)
