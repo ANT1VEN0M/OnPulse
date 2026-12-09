@@ -223,7 +223,7 @@ private fun OnPulseApp(
     )) {
         Box(Modifier.fillMaxSize()) {
             Image(
-                painter = painterResource(id = R.drawable.onpulse_background),
+                painter = painterResource(id = R.drawable.file_00000000f9b48210a57ad8590deb493d),
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
