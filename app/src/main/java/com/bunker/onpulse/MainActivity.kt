@@ -1,54 +1,65 @@
 package com.bunker.onpulse
 
 import android.app.Activity
-import android.content.Intent
 import android.net.VpnService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Background = Color(0xFF090A0C)
-private val SignalRed = Color(0xFFE0444E)
+private data class PulseTheme(
+    val name: String,
+    val background: Color,
+    val surface: Color,
+    val accent: Color,
+    val accentSoft: Color,
+    val text: Color,
+    val muted: Color
+)
+
+private val themes = listOf(
+    PulseTheme("SIGNAL RED", Color(0xFF08090B), Color(0xFF17191D), Color(0xFFE0444E), Color(0xFF5B171D), Color(0xFFF4F4F5), Color(0xFF9A9DA4)),
+    PulseTheme("ICE", Color(0xFF071016), Color(0xFF14232C), Color(0xFF62C8E8), Color(0xFF16485A), Color(0xFFF0F7FA), Color(0xFF91A8B2)),
+    PulseTheme("STEALTH", Color(0xFF090B0A), Color(0xFF191D1A), Color(0xFF8BAA91), Color(0xFF34483A), Color(0xFFF0F3F0), Color(0xFF9BA69D)),
+    PulseTheme("AMBER", Color(0xFF100D08), Color(0xFF211A11), Color(0xFFE4A64B), Color(0xFF604018), Color(0xFFFFF7EA), Color(0xFFB2A18A))
+)
 
 class MainActivity : ComponentActivity() {
     private var permissionGranted by mutableStateOf(false)
     private var message by mutableStateOf("VPN-движок ещё не подключён")
-
     private val vpnPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             permissionGranted = result.resultCode == Activity.RESULT_OK
-            message = if (permissionGranted) {
-                "Разрешение Android получено. Движок ещё не запущен."
-            } else {
-                "Разрешение VPN не выдано"
-            }
+            message = if (permissionGranted) "Разрешение Android получено. Движок ещё не запущен." else "Разрешение VPN не выдано"
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         permissionGranted = VpnService.prepare(this) == null
         setContent {
-            OnPulseHome(
+            var selectedTheme by remember { mutableIntStateOf(0) }
+            var selectedTab by remember { mutableIntStateOf(0) }
+            OnPulseApp(
+                theme = themes[selectedTheme],
+                selectedTheme = selectedTheme,
+                selectedTab = selectedTab,
+                onThemeSelected = { selectedTheme = it },
+                onTabSelected = { selectedTab = it },
                 permissionGranted = permissionGranted,
                 message = message,
                 onVpnAction = ::requestVpnPermission
@@ -58,51 +69,158 @@ class MainActivity : ComponentActivity() {
 
     private fun requestVpnPermission() {
         val intent = VpnService.prepare(this)
-        if (intent != null) {
-            vpnPermissionLauncher.launch(intent)
-        } else {
+        if (intent != null) vpnPermissionLauncher.launch(intent)
+        else {
             permissionGranted = true
             message = "Разрешение Android получено. Движок ещё не запущен."
         }
     }
 }
 
-@androidx.compose.runtime.Composable
-private fun OnPulseHome(
+@Composable
+private fun OnPulseApp(
+    theme: PulseTheme,
+    selectedTheme: Int,
+    selectedTab: Int,
+    onThemeSelected: (Int) -> Unit,
+    onTabSelected: (Int) -> Unit,
     permissionGranted: Boolean,
     message: String,
     onVpnAction: () -> Unit
 ) {
-    MaterialTheme {
-        Surface(Modifier.fillMaxSize(), color = Background) {
-            Column(
-                Modifier.fillMaxSize().padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text("OnPulse", color = Color.White, fontSize = 32.sp)
-                Text("BUNKER NETWORK", color = SignalRed, fontSize = 12.sp)
-                Spacer(Modifier.height(56.dp))
-                Surface(shape = CircleShape, color = Color(0xFF17191D)) {
-                    Column(
-                        Modifier.padding(horizontal = 42.dp, vertical = 38.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text("●", color = SignalRed, fontSize = 38.sp)
-                        Text("НЕ ПОДКЛЮЧЕНО", color = Color.LightGray, fontSize = 12.sp)
+    MaterialTheme(colorScheme = darkColorScheme(
+        background = theme.background,
+        surface = theme.surface,
+        primary = theme.accent,
+        onPrimary = Color.White,
+        onBackground = theme.text,
+        onSurface = theme.text
+    )) {
+        Box(Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(theme.background, theme.surface.copy(alpha = 0.72f), theme.background))
+        )) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 18.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).background(theme.accentSoft), contentAlignment = Alignment.Center) {
+                        Text("◈", color = theme.accent, fontSize = 28.sp)
                     }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("OnPulse", color = theme.text, fontSize = 29.sp, fontWeight = FontWeight.Light)
+                        Text("BUNKER NETWORK", color = theme.accent, fontSize = 10.sp, letterSpacing = 3.sp)
+                    }
+                    Text("⚙", color = theme.text, fontSize = 25.sp)
                 }
-                Spacer(Modifier.height(28.dp))
-                Text(message, color = Color.Gray)
-                Spacer(Modifier.height(24.dp))
-                Button(onClick = onVpnAction) {
-                    Text(if (permissionGranted) "VPN РАЗРЕШЁН" else "РАЗРЕШИТЬ VPN")
+                Spacer(Modifier.height(34.dp))
+                when (selectedTab) {
+                    0 -> HomeContent(theme, permissionGranted, message, onVpnAction)
+                    1 -> SimplePanel(theme, "СЕРВЕРЫ", "Список серверов появится после подключения формата конфигураций.")
+                    2 -> SimplePanel(theme, "СТАТИСТИКА", "Здесь появятся скорость, трафик и время соединения.")
+                    else -> ThemePanel(theme, selectedTheme, onThemeSelected)
                 }
-                if (permissionGranted) {
-                    Spacer(Modifier.height(8.dp))
-                    Text("Подключение пока недоступно: движок не добавлен.", color = Color.Gray, fontSize = 11.sp)
+                Spacer(Modifier.weight(1f))
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+                        .background(theme.surface.copy(alpha = 0.94f))
+                        .border(1.dp, theme.muted.copy(alpha = 0.22f), RoundedCornerShape(28.dp))
+                        .padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    listOf("⌂" to "Главная", "▤" to "Серверы", "▥" to "Статистика", "▦" to "Ещё").forEachIndexed { index, pair ->
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            TextButton(onClick = { onTabSelected(index) }, contentPadding = PaddingValues(2.dp)) {
+                                Text(pair.first, color = if (selectedTab == index) theme.accent else theme.muted, fontSize = 23.sp)
+                            }
+                            Text(pair.second, color = if (selectedTab == index) theme.accent else theme.muted, fontSize = 10.sp)
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, message: String, onVpnAction: () -> Unit) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Spacer(Modifier.height(18.dp))
+        Box(
+            Modifier.size(226.dp).clip(CircleShape)
+                .background(Brush.radialGradient(listOf(theme.accentSoft, theme.surface, theme.background)))
+                .border(2.dp, theme.accent.copy(alpha = 0.85f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text("⏻", color = theme.accent, fontSize = 76.sp, fontWeight = FontWeight.Light)
+                Text("НЕ ПОДКЛЮЧЕНО", color = theme.text, fontSize = 13.sp, letterSpacing = 1.sp)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text("ЗАЩИЩЁННОЕ СОЕДИНЕНИЕ", color = theme.muted, fontSize = 10.sp, letterSpacing = 2.sp)
+        Spacer(Modifier.height(22.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                .background(theme.surface.copy(alpha = 0.9f))
+                .border(1.dp, theme.muted.copy(alpha = 0.2f), RoundedCornerShape(20.dp))
+                .padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("⬡", color = theme.accent, fontSize = 28.sp)
+            Spacer(Modifier.width(14.dp))
+            Text(message, color = theme.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Text("›", color = theme.muted, fontSize = 28.sp)
+        }
+        Spacer(Modifier.height(24.dp))
+        Button(
+            onClick = onVpnAction,
+            modifier = Modifier.fillMaxWidth(0.82f).height(62.dp),
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.buttonColors(containerColor = theme.accent)
+        ) {
+            Text(if (permissionGranted) "VPN РАЗРЕШЁН" else "РАЗРЕШИТЬ VPN", color = Color.White, fontSize = 15.sp, letterSpacing = 1.sp)
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Подключение станет доступно после интеграции движка.", color = theme.muted, fontSize = 11.sp)
+    }
+}
+
+@Composable
+private fun SimplePanel(theme: PulseTheme, title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().padding(top = 50.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
+        Spacer(Modifier.height(18.dp))
+        Text(subtitle, color = theme.muted, fontSize = 14.sp)
+    }
+}
+
+@Composable
+private fun ThemePanel(theme: PulseTheme, selected: Int, onSelect: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
+        Text("ОФОРМЛЕНИЕ", color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("Выбери цвет интерфейса", color = theme.muted, fontSize = 13.sp)
+        Spacer(Modifier.height(20.dp))
+        themes.forEachIndexed { index, item ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 6.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(item.surface)
+                    .border(if (selected == index) 2.dp else 1.dp, if (selected == index) item.accent else item.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(Modifier.size(34.dp).clip(CircleShape).background(item.accent))
+                Spacer(Modifier.width(14.dp))
+                Text(item.name, color = item.text, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                Text(if (selected == index) "ВЫБРАНО" else "ПРИМЕНИТЬ", color = item.accent, fontSize = 10.sp)
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = { onSelect(index) }) { Text("›", color = item.accent, fontSize = 24.sp) }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Темы: Signal Red · Ice · Stealth · Amber", color = theme.muted, fontSize = 11.sp)
     }
 }
