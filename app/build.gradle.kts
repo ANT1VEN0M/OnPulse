@@ -12,6 +12,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        ndk { abiFilters += listOf("arm64-v8a") }
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -19,9 +20,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    defaultConfig {
-        ndk { abiFilters += listOf("arm64-v8a") }
-    }
 }
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
