@@ -31,7 +31,17 @@ jobs:
           cp "$AAR" app/libs/libXray.aar
           echo "Using AAR: $AAR"
           unzip -p app/libs/libXray.aar classes.jar > /tmp/libxray-classes.jar
-          jar tf /tmp/libxray-classes.jar | sort | head -100
+          echo "=== libXray public API ==="
+          javap -classpath /tmp/libxray-classes.jar -public libXray.LibXray libXray.RunXrayRequest libXray.TestXrayRequest libXray.GetXrayStateResponse libXray.LibXrayInvokeRequest
+          echo "=== packaged native libraries ==="
+          unzip -l app/libs/libXray.aar | grep -E 'jni/|\.so      - name: Build debug APK
+        run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OnPulse-debug
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+ | head -80
       - name: Build debug APK
         run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
