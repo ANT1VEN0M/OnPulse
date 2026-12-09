@@ -262,7 +262,7 @@ private fun OnPulseApp(
                         Text("BUNKER NETWORK", color = theme.accent, fontSize = 10.sp, letterSpacing = 3.sp)
                     }
                     TextButton(onClick = { onTabSelected(3) }, contentPadding = PaddingValues(8.dp)) {
-                        DepthIcon("⚙", theme.accent, Modifier.size(38.dp))
+                        DepthIcon("settings", theme.accent, Modifier.size(38.dp))
                     }
                 }
                 Spacer(Modifier.height(22.dp))
@@ -288,7 +288,7 @@ private fun OnPulseApp(
                         .padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    listOf("⌂" to "Главная", "▤" to "Серверы", "▥" to "Статистика", "⚙" to "Ещё").forEachIndexed { index, pair ->
+                    listOf("home" to "Главная", "servers" to "Серверы", "stats" to "Статистика", "settings" to "Ещё").forEachIndexed { index, pair ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.weight(1f)
@@ -331,7 +331,7 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
                 .padding(18.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            DepthIcon("⌁", theme.accent, Modifier.size(42.dp))
+            DepthIcon("pulse", theme.accent, Modifier.size(42.dp))
             Spacer(Modifier.width(14.dp))
             Text(message, color = theme.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
             Text("›", color = theme.muted, fontSize = 28.sp)
@@ -360,7 +360,7 @@ private fun SimplePanel(theme: PulseTheme, title: String, subtitle: String, hint
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                DepthIcon(if (title == "СЕРВЕРЫ") "◎" else "▥", theme.accent, Modifier.size(58.dp))
+                DepthIcon(if (title == "СЕРВЕРЫ") "globe" else "stats", theme.accent, Modifier.size(58.dp))
                 Spacer(Modifier.height(14.dp))
                 Text(subtitle, color = theme.muted, fontSize = 14.sp, lineHeight = 22.sp)
                 Spacer(Modifier.height(18.dp))
@@ -400,7 +400,7 @@ private fun ServersPanel(
                         .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    DepthIcon("◎", theme.accent, Modifier.size(58.dp))
+                    DepthIcon("globe", theme.accent, Modifier.size(58.dp))
                     Spacer(Modifier.height(14.dp))
                     Text("Пока нет серверов", color = theme.text, fontSize = 17.sp)
                     Spacer(Modifier.height(8.dp))
@@ -422,7 +422,7 @@ private fun ServersPanel(
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    DepthIcon("◈", theme.accent, Modifier.size(42.dp))
+                    DepthIcon("server", theme.accent, Modifier.size(42.dp))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(server.name + if (server.id == selectedServerId) "  ✓" else "", color = theme.text, fontSize = 14.sp, maxLines = 1)
@@ -481,38 +481,93 @@ private fun ThemePanel(theme: PulseTheme, selected: Int, onSelect: (Int) -> Unit
 private fun DepthIcon(glyph: String, accent: Color, modifier: Modifier = Modifier) {
     Box(
         modifier
-            .shadow(9.dp, RoundedCornerShape(13.dp))
-            .clip(RoundedCornerShape(13.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFF454A52), Color(0xFF202329), Color(0xFF101216))))
-            .border(1.dp, Color.White.copy(alpha = 0.20f), RoundedCornerShape(13.dp)),
+            .shadow(10.dp, RoundedCornerShape(15.dp))
+            .clip(RoundedCornerShape(15.dp))
+            .background(Brush.linearGradient(listOf(Color(0xFF3B4149), Color(0xFF20242A), Color(0xFF101216))))
+            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(15.dp)),
         contentAlignment = Alignment.Center
     ) {
+        Canvas(Modifier.fillMaxSize().padding(8.dp)) {
+            val c = Color(0xFFF4F5F6)
+            val sw = 2.2.dp.toPx()
+            val w = size.width
+            val h = size.height
+            val x = w * 0.5f
+            val y = h * 0.5f
+            fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+                drawLine(c, Offset(x1, y1), Offset(x2, y2), sw, cap = StrokeCap.Round)
+            }
+            when (glyph) {
+                "home" -> {
+                    val p = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(w * .12f, h * .46f); lineTo(x, h * .12f); lineTo(w * .88f, h * .46f)
+                        moveTo(w * .24f, h * .42f); lineTo(w * .24f, h * .88f); lineTo(w * .76f, h * .88f); lineTo(w * .76f, h * .42f)
+                        moveTo(w * .44f, h * .88f); lineTo(w * .44f, h * .62f); lineTo(w * .58f, h * .62f); lineTo(w * .58f, h * .88f)
+                    }
+                    drawPath(p, c, style = Stroke(sw, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                }
+                "servers", "server" -> {
+                    repeat(3) { i ->
+                        val top = h * (.12f + i * .29f)
+                        drawRoundRect(c, Offset(w * .13f, top), androidx.compose.ui.geometry.Size(w * .74f, h * .22f), androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()), style = Stroke(sw))
+                        drawCircle(accent, w * .045f, Offset(w * .25f, top + h * .11f))
+                        line(w * .40f, top + h * .11f, w * .75f, top + h * .11f)
+                    }
+                }
+                "stats" -> {
+                    line(w * .12f, h * .88f, w * .90f, h * .88f)
+                    line(w * .12f, h * .88f, w * .12f, h * .12f)
+                    drawRoundRect(accent, Offset(w * .25f, h * .55f), androidx.compose.ui.geometry.Size(w * .13f, h * .33f), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+                    drawRoundRect(c, Offset(w * .47f, h * .34f), androidx.compose.ui.geometry.Size(w * .13f, h * .54f), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+                    drawRoundRect(accent, Offset(w * .69f, h * .17f), androidx.compose.ui.geometry.Size(w * .13f, h * .71f), androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()))
+                }
+                "settings" -> {
+                    drawCircle(c, w * .29f, Offset(x, y), style = Stroke(sw))
+                    drawCircle(accent, w * .10f, Offset(x, y), style = Stroke(sw))
+                    for (i in 0 until 8) {
+                        val angle = Math.toRadians(i * 45.0)
+                        val r1 = w * .34f; val r2 = w * .46f
+                        line(x + kotlin.math.cos(angle).toFloat() * r1, y + kotlin.math.sin(angle).toFloat() * r1,
+                            x + kotlin.math.cos(angle).toFloat() * r2, y + kotlin.math.sin(angle).toFloat() * r2)
+                    }
+                }
+                "pulse" -> {
+                    val p = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(w * .06f, h * .54f); lineTo(w * .28f, h * .54f); lineTo(w * .40f, h * .24f)
+                        lineTo(w * .55f, h * .79f); lineTo(w * .68f, h * .43f); lineTo(w * .78f, h * .54f); lineTo(w * .94f, h * .54f)
+                    }
+                    drawPath(p, accent, style = Stroke(sw * 1.35f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+                }
+                "globe" -> {
+                    drawCircle(c, w * .39f, Offset(x, y), style = Stroke(sw))
+                    drawOval(c, Offset(w * .31f, h * .11f), androidx.compose.ui.geometry.Size(w * .38f, h * .78f), style = Stroke(sw))
+                    line(w * .13f, y, w * .87f, y)
+                    drawArc(c, 0f, 180f, false, Offset(w * .16f, h * .25f), androidx.compose.ui.geometry.Size(w * .68f, h * .25f), style = Stroke(sw))
+                    drawArc(c, 180f, 180f, false, Offset(w * .16f, h * .50f), androidx.compose.ui.geometry.Size(w * .68f, h * .25f), style = Stroke(sw))
+                }
+                else -> {
+                    drawCircle(accent, w * .11f, Offset(x, y), style = Stroke(sw))
+                    drawCircle(c, w * .08f, Offset(w * .18f, h * .22f), style = Stroke(sw))
+                    drawCircle(c, w * .08f, Offset(w * .82f, h * .22f), style = Stroke(sw))
+                    drawCircle(c, w * .08f, Offset(w * .18f, h * .78f), style = Stroke(sw))
+                    drawCircle(c, w * .08f, Offset(w * .82f, h * .78f), style = Stroke(sw))
+                    line(w * .25f, h * .27f, w * .43f, h * .43f); line(w * .75f, h * .27f, w * .57f, h * .43f)
+                    line(w * .25f, h * .73f, w * .43f, h * .57f); line(w * .75f, h * .73f, w * .57f, h * .57f)
+                }
+            }
+        }
         Canvas(Modifier.fillMaxSize()) {
             drawRoundRect(
-                brush = Brush.linearGradient(
-                    listOf(Color.White.copy(alpha = 0.20f), Color.Transparent),
-                    start = Offset.Zero,
-                    end = Offset(size.width, size.height * 0.72f)
-                ),
+                brush = Brush.linearGradient(listOf(Color.White.copy(alpha = 0.13f), Color.Transparent)),
                 size = size,
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(13.dp.toPx())
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(15.dp.toPx())
             )
             drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(accent.copy(alpha = 0.24f), Color.Transparent),
-                    center = Offset(size.width * 0.5f, size.height * 0.78f),
-                    radius = size.minDimension * 0.58f
-                ),
+                brush = Brush.radialGradient(listOf(accent.copy(alpha = 0.22f), Color.Transparent)),
                 radius = size.minDimension * 0.58f,
-                center = Offset(size.width * 0.5f, size.height * 0.78f)
+                center = Offset(size.width * 0.5f, size.height * 0.82f)
             )
         }
-        Text(
-            text = glyph,
-            color = Color.White,
-            fontSize = if (glyph.length > 1) 15.sp else 21.sp,
-            fontWeight = FontWeight.SemiBold
-        )
     }
 }
 
