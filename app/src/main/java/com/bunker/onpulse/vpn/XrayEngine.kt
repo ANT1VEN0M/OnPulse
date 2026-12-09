@@ -100,6 +100,44 @@ internal object XrayEngine {
             .toString()
     }
 
+    fun buildProbeConfig(shareLink: String): String {
+        val converted = invoke(
+            "convertShareLinksToXrayJson",
+            JSONObject().put("text", shareLink)
+        )
+        val source = converted.optJSONArray("outbounds")
+            ?: error("libXray не вернул outbounds")
+        val outbounds = JSONArray()
+        for (i in 0 until source.length()) {
+            val item = source.optJSONObject(i) ?: continue
+            if (i == 0) item.put("tag", "proxy")
+            outbounds.put(item)
+        }
+        require(outbounds.length() > 0) { "Пустая конфигурация сервера" }
+        val socks = JSONObject()
+            .put("tag", "probe-socks")
+            .put("listen", "127.0.0.1")
+            .put("port", 10808)
+            .put("protocol", "socks")
+            .put("settings", JSONObject().put("auth", "noauth").put("udp", false))
+        val rule = JSONObject()
+            .put("type", "field")
+            .put("inboundTag", JSONArray().put("probe-socks"))
+            .put("outboundTag", "proxy")
+        return JSONObject()
+            .put("log", JSONObject().put("loglevel", "error"))
+            .put("inbounds", JSONArray().put(socks))
+            .put("outbounds", outbounds)
+            .put("routing", JSONObject().put("rules", JSONArray().put(rule)))
+            .toString()
+    }
+
+    fun startProbe(shareLink: String) {
+        val config = buildProbeConfig(shareLink)
+        validate(config)
+        start(config)
+    }
+
     fun validate(config: String) {
         invoke("testXray", JSONObject().put("xrayJson", config))
     }
