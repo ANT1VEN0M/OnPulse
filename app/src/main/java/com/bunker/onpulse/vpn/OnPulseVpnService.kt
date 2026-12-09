@@ -1,20 +1,130 @@
 package com.bunker.onpulse.vpn
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Intent
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.util.Log
+import androidx.core.app.NotificationCompat
 
-/**
- * Android VPN entry point.
- *
- * The service deliberately does not establish a tunnel yet. A real engine must
- * be integrated before this service can safely create a TUN interface.
- */
 class OnPulseVpnService : VpnService() {
-    private var tunInterface: ParcelFileDescriptor? = null
+    companion object {
+        const val ACTION_START = "com.bunker.onpulse.vpn.START"
+        const val ACTION_STOP = "com.bunker.onpulse.vpn.STOP"
+        const val EXTRA_CONFIG = "config_raw"
+        private const val CHANNEL_ID = "onpulse_vpn"
+        private const val NOTIFICATION_ID = 4101
+    }
+
+    private var tun: ParcelFileDescriptor? = null
+    private var engineStarted = false
+    private val lock = Any()
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                stopTunnel()
+                return START_NOT_STICKY
+            }
+            ACTION_START -> {
+                val raw = intent.getStringExtra(EXTRA_CONFIG)
+                if (raw.isNullOrBlank()) {
+                    VpnStatus.update("Не выбрана конфигурация", false)
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                createNotificationChannel()
+                startForeground(NOTIFICATION_ID, buildNotification("Запуск VPN…"))
+                Thread { startTunnel(raw) }.start()
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startTunnel(raw: String) {
+        synchronized(lock) {
+            if (engineStarted) return
+            try {
+                VpnStatus.update("Подготовка защищённого туннеля…", false)
+                val descriptor = Builder()
+                    .setSession("OnPulse")
+                    .setMtu(1500)
+                    .addAddress("10.111.0.1", 30)
+                    .addRoute("0.0.0.0", 0)
+                    .addDnsServer("1.1.1.1")
+                    .establish() ?: error("Android не создал VPN-интерфейс")
+                tun = descriptor
+
+                val config = XrayEngine.buildTunConfig(raw, descriptor.fd)
+                XrayEngine.validate(config)
+                XrayEngine.createSocketController(this)
+                XrayEngine.start(config)
+
+                engineStarted = true
+                VpnStatus.update("Защищённое соединение активно", true)
+                updateNotification("OnPulse подключён")
+            } catch (error: Throwable) {
+                Log.e("OnPulse-VPN", "Tunnel start failed", error)
+                runCatching { XrayEngine.stop() }
+                runCatching { tun?.close() }
+                tun = null
+                engineStarted = false
+                VpnStatus.update("Ошибка запуска: ${error.message ?: "неизвестная ошибка"}", false)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
+        }
+    }
+
+    private fun stopTunnel() {
+        synchronized(lock) {
+            runCatching { XrayEngine.stop() }
+            engineStarted = false
+            runCatching { tun?.close() }
+            tun = null
+            VpnStatus.update("VPN отключён", false)
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    override fun onRevoke() {
+        stopTunnel()
+        super.onRevoke()
+    }
 
     override fun onDestroy() {
-        tunInterface?.close()
-        tunInterface = null
+        if (engineStarted || tun != null) stopTunnel()
         super.onDestroy()
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(CHANNEL_ID, "OnPulse VPN", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val stopIntent = Intent(this, OnPulseVpnService::class.java).setAction(ACTION_STOP)
+        val stopPending = PendingIntent.getService(
+            this, 0, stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle("OnPulse")
+            .setContentText(text)
+            .setOngoing(true)
+            .addAction(0, "Отключить", stopPending)
+            .build()
+    }
+
+    private fun updateNotification(text: String) {
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification(text))
     }
 }
