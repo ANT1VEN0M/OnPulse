@@ -2,6 +2,7 @@ package com.bunker.onpulse
 
 import android.app.Activity
 import android.net.VpnService
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -54,6 +55,27 @@ private val themes = listOf(
 class MainActivity : ComponentActivity() {
     private var permissionGranted by mutableStateOf(false)
     private var message by mutableStateOf("VPN-движок ещё не подключён")
+    private var importedServers by mutableStateOf<List<ServerConfig>>(emptyList())
+    private var importMessage by mutableStateOf<String?>(null)
+    private val configPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: error("Не удалось прочитать файл")
+            }.onSuccess { content ->
+                val parsed = ServerConfigParser.parse(content)
+                if (parsed.isEmpty()) {
+                    importMessage = "Не нашёл поддерживаемых ссылок. Нужны VLESS, VMess, Trojan, Shadowsocks или Base64-подписка."
+                } else {
+                    val oldCount = importedServers.size
+                    val merged = (importedServers + parsed).distinctBy { it.raw }
+                    importedServers = merged
+                    ServerConfigStore.save(getSharedPreferences("onpulse_ui", MODE_PRIVATE), merged)
+                    importMessage = "Добавлено серверов: ${merged.size - oldCount}. Всего: ${merged.size}"
+                }
+            }.onFailure { importMessage = "Ошибка импорта: ${it.message ?: "неизвестная ошибка"}" }
+        }
+    }
     private val vpnPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             permissionGranted = result.resultCode == Activity.RESULT_OK
@@ -70,6 +92,7 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = false
         }
         permissionGranted = VpnService.prepare(this) == null
+        importedServers = ServerConfigStore.load(getSharedPreferences("onpulse_ui", MODE_PRIVATE))
         setContent {
             var selectedTheme by remember { mutableIntStateOf(
                 getSharedPreferences("onpulse_ui", MODE_PRIVATE).getInt("theme", 0).coerceIn(0, themes.lastIndex)
@@ -86,10 +109,15 @@ class MainActivity : ComponentActivity() {
                 onTabSelected = { selectedTab = it },
                 permissionGranted = permissionGranted,
                 message = message,
+                servers = importedServers,
+                importMessage = importMessage,
+                onImport = ::pickConfigFile,
                 onVpnAction = ::requestVpnPermission
             )
         }
     }
+
+    private fun pickConfigFile() { configPicker.launch(arrayOf("text/*", "application/octet-stream", "application/json")) }
 
     private fun requestVpnPermission() {
         val intent = VpnService.prepare(this)
@@ -110,6 +138,9 @@ private fun OnPulseApp(
     onTabSelected: (Int) -> Unit,
     permissionGranted: Boolean,
     message: String,
+    servers: List<ServerConfig>,
+    importMessage: String?,
+    onImport: () -> Unit,
     onVpnAction: () -> Unit
 ) {
     MaterialTheme(colorScheme = darkColorScheme(
@@ -167,7 +198,7 @@ private fun OnPulseApp(
                     ) {
                         when (selectedTab) {
                             0 -> HomeContent(theme, permissionGranted, message, onVpnAction)
-                            1 -> SimplePanel(theme, "СЕРВЕРЫ", "Список серверов появится после подключения формата конфигураций.", "Импорт конфигураций")
+                            1 -> ServersPanel(theme, servers, importMessage, onImport)
                             2 -> SimplePanel(theme, "СТАТИСТИКА", "Здесь появятся скорость, трафик и время соединения.", "Статистика появится после подключения")
                             else -> ThemePanel(theme, selectedTheme, onThemeSelected)
                         }
@@ -262,6 +293,68 @@ private fun SimplePanel(theme: PulseTheme, title: String, subtitle: String, hint
                 Spacer(Modifier.height(18.dp))
                 Text(hint.uppercase(), color = theme.accent, fontSize = 10.sp, letterSpacing = 1.4.sp)
             }
+        }
+    }
+}
+
+@Composable
+private fun ServersPanel(
+    theme: PulseTheme,
+    servers: List<ServerConfig>,
+    importMessage: String?,
+    onImport: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth().padding(top = 30.dp)) {
+        Text("СЕРВЕРЫ", color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
+        Spacer(Modifier.height(20.dp))
+        if (servers.isEmpty()) {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                    .background(theme.surface.copy(alpha = 0.94f))
+                    .border(1.dp, theme.muted.copy(alpha = 0.22f), RoundedCornerShape(22.dp))
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text("◎", color = theme.accent, fontSize = 38.sp)
+                Spacer(Modifier.height(14.dp))
+                Text("Пока нет серверов", color = theme.text, fontSize = 17.sp)
+                Spacer(Modifier.height(8.dp))
+                Text("Импортируй файл со ссылками или Base64-подпиской. Серверы сохранятся на устройстве.", color = theme.muted, fontSize = 13.sp, lineHeight = 20.sp)
+                Spacer(Modifier.height(20.dp))
+                Button(onClick = onImport, colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
+                    Text("ИМПОРТ КОНФИГУРАЦИЙ", color = Color.White)
+                }
+            }
+        } else {
+            Text("СОХРАНЕНО: ${servers.size}", color = theme.muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+            Spacer(Modifier.height(12.dp))
+            servers.forEach { server ->
+                Row(
+                    Modifier.fillMaxWidth().padding(bottom = 10.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(theme.surface.copy(alpha = 0.96f))
+                        .border(1.dp, theme.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.size(38.dp).clip(CircleShape).background(theme.accentSoft), contentAlignment = Alignment.Center) {
+                        Text("◈", color = theme.accent, fontSize = 20.sp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(server.name, color = theme.text, fontSize = 14.sp, maxLines = 1)
+                        Spacer(Modifier.height(4.dp))
+                        Text("${server.protocol}  •  ${server.address}:${server.port}", color = theme.muted, fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+            }
+            Button(onClick = onImport, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
+                Text("ДОБАВИТЬ КОНФИГУРАЦИИ", color = Color.White)
+            }
+        }
+        if (importMessage != null) {
+            Spacer(Modifier.height(12.dp))
+            Text(importMessage, color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
         }
     }
 }
