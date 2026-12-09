@@ -30,6 +30,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.ContentScale
 
 private data class PulseTheme(
     val name: String,
@@ -117,9 +119,26 @@ private fun OnPulseApp(
         onBackground = theme.text,
         onSurface = theme.text
     )) {
-        Box(Modifier.fillMaxSize().background(
-            Brush.verticalGradient(listOf(theme.background, theme.surface.copy(alpha = 0.72f), theme.background))
-        )) {
+        Box(Modifier.fillMaxSize()) {
+            Image(
+                painter = painterResource(id = R.drawable.onpulse_background),
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+            Box(
+                Modifier.fillMaxSize().background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xD908090B),
+                            Color(0xB808090B),
+                            Color(0xC808090B),
+                            Color(0xF208090B)
+                        )
+                    )
+                )
+            )
+            Box(Modifier.fillMaxSize().background(theme.background.copy(alpha = 0.12f)))
             Column(
                 Modifier.fillMaxSize()
                     .statusBarsPadding()
