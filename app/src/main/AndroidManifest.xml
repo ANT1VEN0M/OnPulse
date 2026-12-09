@@ -8,6 +8,8 @@
     <application
         android:allowBackup="false"
         android:label="OnPulse"
+        android:icon="@drawable/onpulse_logo"
+        android:roundIcon="@drawable/onpulse_logo"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:supportsRtl="true">
         <activity
