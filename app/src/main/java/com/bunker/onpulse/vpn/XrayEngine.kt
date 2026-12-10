@@ -104,13 +104,14 @@ internal object XrayEngine {
             ?: error("libXray не вернул список outbounds")
         require(sourceOutbounds.length() > 0) { "В конфигурации нет рабочих outbound" }
 
-        val outbounds = JSONArray()
-        for (index in 0 until sourceOutbounds.length()) {
-            val outbound = sourceOutbounds.optJSONObject(index) ?: continue
-            if (index == 0) outbound.put("tag", "proxy")
-            outbounds.put(outbound)
-        }
-        require(outbounds.length() > 0) { "Не удалось подготовить outbound" }
+        // Use the same single primary outbound as the successful batch probe.
+        // Keeping converter side-outbounds here can leave an unused/malformed
+        // outbound in the TUN config and make testXray reject the whole tunnel
+        // with "no validation in outbound".
+        val primaryOutbound = sourceOutbounds.optJSONObject(0)?.let { JSONObject(it.toString()) }
+            ?: error("libXray не вернул основной outbound")
+        primaryOutbound.put("tag", "proxy")
+        val outbounds = JSONArray().put(primaryOutbound)
 
         val tunSettings = JSONObject()
             .put("name", "OnPulse")
