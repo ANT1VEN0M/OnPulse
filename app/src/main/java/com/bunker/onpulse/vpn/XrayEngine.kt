@@ -6,6 +6,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Proxy
+import java.lang.ref.WeakReference
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Reflection keeps the app source independent from gomobile's generated Java
@@ -24,6 +26,13 @@ internal object XrayEngine {
 
     private val libClass: Class<*> by lazy { Class.forName("libXray.LibXray") }
 
+    // libXray/Xray-core keeps dialer controllers in a process-wide append-only
+    // list. Register exactly one proxy and switch its target between VPN sessions.
+    // Passing null to RegisterDialerController is NOT an unregister operation.
+    private val controllerLock = Any()
+    private val activeService = AtomicReference<WeakReference<VpnService>?>(null)
+    @Volatile private var socketController: Any? = null
+
     private fun invoke(method: String, payload: JSONObject = JSONObject()): JSONObject {
         val request = JSONObject()
             .put("apiVersion", API_VERSION)
@@ -39,30 +48,50 @@ internal object XrayEngine {
         return response.optJSONObject("data") ?: JSONObject()
     }
 
-    fun createSocketController(service: VpnService): Any {
+    fun createSocketController(service: VpnService): Any = synchronized(controllerLock) {
+        activeService.set(WeakReference(service))
+
         val controllerType = Class.forName("libXray.DialerController")
-        val handler = InvocationHandler { proxy, method, args ->
-            when (method.name) {
-                "protectFd" -> {
-                    val fd = (args?.firstOrNull() as? Number)?.toInt() ?: -1
-                    fd >= 0 && service.protect(fd)
+        val controller = socketController ?: run {
+            val handler = InvocationHandler { proxy, method, args ->
+                when (method.name) {
+                    "protectFd" -> {
+                        val fd = (args?.firstOrNull() as? Number)?.toInt() ?: -1
+                        val currentService = activeService.get()?.get()
+                        fd >= 0 && currentService?.protect(fd) == true
+                    }
+                    "toString" -> "OnPulseSocketProtection"
+                    "hashCode" -> System.identityHashCode(proxy)
+                    "equals" -> proxy === args?.firstOrNull()
+                    else -> false
                 }
-                "toString" -> "OnPulseSocketProtection"
-                "hashCode" -> System.identityHashCode(proxy)
-                "equals" -> proxy === args?.firstOrNull()
-                else -> false
+            }
+            Proxy.newProxyInstance(
+                controllerType.classLoader,
+                arrayOf(controllerType),
+                handler
+            ).also {
+                // This API appends callbacks globally and has no unregister API.
+                // Registering once prevents stale/null callbacks accumulating.
+                libClass.getMethod("registerDialerController", controllerType)
+                    .invoke(null, it)
+                socketController = it
+                Log.i(TAG, "Persistent socket controller registered")
             }
         }
-        val controller = Proxy.newProxyInstance(
-            controllerType.classLoader,
-            arrayOf(controllerType),
-            handler
-        )
-        libClass.getMethod("registerDialerController", controllerType)
-            .invoke(null, controller)
+
         libClass.getMethod("setDNS", controllerType, String::class.java)
             .invoke(null, controller, DNS_SERVER)
-        return controller
+        Log.i(TAG, "VPN-aware DNS controller activated")
+        controller
+    }
+
+    private fun detachSocketController(service: VpnService) {
+        val current = activeService.get()?.get()
+        if (current === service) {
+            activeService.set(null)
+            Log.i(TAG, "Socket controller detached from VPN service")
+        }
     }
 
     fun buildTunConfig(shareLink: String, tunFd: Int): String {
@@ -196,10 +225,16 @@ internal object XrayEngine {
         runCatching { invoke("stopXray") }
             .onFailure { Log.w(TAG, "Xray stop warning", it) }
         runCatching { libClass.getMethod("resetDNS").invoke(null) }
-        runCatching {
-            val controllerType = Class.forName("libXray.DialerController")
-            libClass.getMethod("registerDialerController", controllerType).invoke(null, null)
-        }
+            .onFailure { Log.w(TAG, "DNS reset warning", it) }
+        // Do not call registerDialerController(null): upstream appends a closure
+        // that dereferences the null interface and cannot remove prior callbacks.
+        // Keep the one registered proxy alive, but detach the finished service.
+        // A later VPN session reuses the same proxy and updates its weak target.
+        // The active service is detached by the caller through detachService().
         Log.i(TAG, "Xray stopped")
+    }
+
+    fun detachService(service: VpnService) {
+        detachSocketController(service)
     }
 }
