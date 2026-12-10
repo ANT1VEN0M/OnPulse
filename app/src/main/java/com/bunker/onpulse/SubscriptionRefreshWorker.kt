@@ -147,8 +147,15 @@ class SubscriptionRefreshWorker(
                 val json = JSONObject(prefs.getString("server_name_overrides", "{}") ?: "{}")
                 json.keys().asSequence().associateWith { json.optString(it) }.filterValues { it.isNotBlank() }
             }.getOrDefault(emptyMap())
+            val latestSubscriptionNameOverrides = runCatching {
+                val json = JSONObject(prefs.getString("subscription_name_overrides", "{}") ?: "{}")
+                json.keys().asSequence().associateWith { json.optString(it) }.filterValues { it.isNotBlank() }
+            }.getOrDefault(emptyMap())
             val refreshed = safeRefreshedByUrl.values.flatten().map { server ->
-                server.copy(name = latestServerNameOverrides[server.id] ?: server.name)
+                server.copy(
+                    name = latestServerNameOverrides[server.id] ?: server.name,
+                    subscriptionName = server.subscriptionId?.let { latestSubscriptionNameOverrides[it] } ?: server.subscriptionName
+                )
             }
             val kept = latestServers.filterNot { it.subscriptionId in safeRefreshedByUrl.keys }
             ServerConfigStore.save(prefs, (refreshed + kept).distinctBy { it.raw })
