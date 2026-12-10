@@ -81,6 +81,14 @@ class OnPulseVpnService : VpnService() {
             if (generation != commandGeneration.get()) return
             if (engineStarted) return
             try {
+                // A previous stop may have timed out while native Xray was still alive.
+                // Retry cleanup before creating another TUN session.
+                if (runCatching { XrayEngine.isRunning() }.getOrDefault(false)) {
+                    XrayEngine.stop()
+                    check(!XrayEngine.isRunning()) {
+                        "Предыдущий процесс Xray ещё работает; новый туннель не запускался"
+                    }
+                }
                 VpnStatus.update("Подготовка защищённого туннеля…", false)
                 val descriptor = Builder()
                     .setSession("OnPulse")
@@ -212,12 +220,19 @@ class OnPulseVpnService : VpnService() {
                         .apply()
                 }
             }
-            runCatching { XrayEngine.stop() }
+            val stopError = runCatching { XrayEngine.stop() }.exceptionOrNull()
+            if (stopError != null) {
+                Log.e("OnPulse-VPN", "Xray did not confirm shutdown", stopError)
+            }
             XrayEngine.detachService(this)
             engineStarted = false
             runCatching { tun?.close() }
             tun = null
-            VpnStatus.update("VPN отключён", false)
+            VpnStatus.update(
+                if (stopError == null) "VPN отключён"
+                else "Ошибка остановки Xray: ${stopError.message ?: "процесс не подтвердил остановку"}",
+                false
+            )
             stopForeground(STOP_FOREGROUND_REMOVE)
             if (startId != null) stopSelfResult(startId) else stopSelf()
         }
