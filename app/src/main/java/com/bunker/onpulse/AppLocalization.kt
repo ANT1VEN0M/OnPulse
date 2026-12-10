@@ -190,6 +190,70 @@ fun localizedText(source: String): String {
     }
 }
 
+@Composable
+fun localizedRuntimeServerCount(saved: Int, live: Int): String = when (LocalAppLanguage.current) {
+    "en" -> "SAVED: $saved · LIVE: $live"
+    "de" -> "GESPEICHERT: $saved · AKTIV: $live"
+    "tr" -> "KAYITLI: $saved · ETKİN: $live"
+    else -> "СОХРАНЕНО: $saved · ЖИВЫХ: $live"
+}
+
+@Composable
+fun localizedRuntimeMessage(source: String): String {
+    val language = LocalAppLanguage.current
+    if (language == "ru") return source
+    val translations = when (language) {
+        "en" -> mapOf(
+            "Подготовка теста…" to "Preparing test…",
+            "Тест завершён" to "Test completed",
+            "VPN-движок ещё не подключён" to "VPN engine is not connected yet",
+            "Тест скорости доступен после подключения" to "Speed test is available after connecting",
+            "Сначала импортируй серверы на вкладке Серверы" to "Import servers on the Servers tab first",
+            "Сначала выбери сервер" to "Select a server first",
+            "Этот сервер ещё не прошёл проверку. Сначала нажми «Проверить серверы»." to "This server has not been checked yet. Tap Check servers first.",
+            "Дождись завершения проверки серверов" to "Wait for the server check to finish",
+            "Нет импортированных серверов" to "No imported servers",
+            "Проверка не вернула результатов" to "The check returned no results"
+        )
+        "de" -> mapOf(
+            "Подготовка теста…" to "Test wird vorbereitet…",
+            "Тест завершён" to "Test abgeschlossen",
+            "VPN-движок ещё не подключён" to "VPN-Engine ist noch nicht verbunden",
+            "Тест скорости доступен после подключения" to "Der Geschwindigkeitstest ist nach dem Verbinden verfügbar",
+            "Сначала импортируй серверы на вкладке Серверы" to "Importiere zuerst Server auf der Registerkarte Server",
+            "Сначала выбери сервер" to "Wähle zuerst einen Server",
+            "Этот сервер ещё не прошёл проверку. Сначала нажми «Проверить серверы»." to "Dieser Server wurde noch nicht geprüft. Tippe zuerst auf Server prüfen.",
+            "Дождись завершения проверки серверов" to "Warte, bis die Serverprüfung abgeschlossen ist",
+            "Нет импортированных серверов" to "Keine Server importiert",
+            "Проверка не вернула результатов" to "Die Prüfung hat keine Ergebnisse geliefert"
+        )
+        else -> mapOf(
+            "Подготовка теста…" to "Test hazırlanıyor…",
+            "Тест завершён" to "Test tamamlandı",
+            "VPN-движок ещё не подключён" to "VPN motoru henüz bağlı değil",
+            "Тест скорости доступен после подключения" to "Hız testi bağlantıdan sonra kullanılabilir",
+            "Сначала импортируй серверы на вкладке Серверы" to "Önce Sunucular sekmesinden sunucu içe aktar",
+            "Сначала выбери сервер" to "Önce bir sunucu seç",
+            "Этот сервер ещё не прошёл проверку. Сначала нажми «Проверить серверы»." to "Bu sunucu henüz kontrol edilmedi. Önce Sunucuları kontrol et'e dokun.",
+            "Дождись завершения проверки серверов" to "Sunucu kontrolünün bitmesini bekle",
+            "Нет импортированных серверов" to "İçe aktarılmış sunucu yok",
+            "Проверка не вернула результатов" to "Kontrol sonuç döndürmedi"
+        )
+    }
+    translations[source]?.let { return it }
+    if (source.startsWith("Проверка серверов:")) {
+        val prefix = when (language) { "en" -> "Server check:"; "de" -> "Serverprüfung:"; else -> "Sunucu kontrolü:" }
+        return source.replace("Проверка серверов:", prefix)
+    }
+    if (source.startsWith("Пакет ")) {
+        return source.replace("Пакет", when (language) { "en" -> "Batch"; "de" -> "Paket"; else -> "Paket" })
+            .replace("серверов в пакете", when (language) { "en" -> "servers in batch"; "de" -> "Server im Paket"; else -> "paketteki sunucular" })
+            .replace("готово:", when (language) { "en" -> "done:"; "de" -> "fertig:"; else -> "tamamlandı:" })
+            .replace("общий прогресс:", when (language) { "en" -> "overall progress:"; "de" -> "Gesamtfortschritt:"; else -> "genel ilerleme:" })
+    }
+    return source
+}
+
 fun resolveOnPulseLanguage(systemLanguage: String): String =
     systemLanguage.lowercase().substringBefore('-').let { if (it in setOf("ru", "en", "de", "tr")) it else "ru" }
 
