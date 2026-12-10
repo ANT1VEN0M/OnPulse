@@ -307,6 +307,7 @@ class MainActivity : ComponentActivity() {
     private var customAccentHex by mutableStateOf("#E0444E")
     private var wallpaperUri by mutableStateOf<Uri?>(null)
     private var subscriptionUrls by mutableStateOf<List<String>>(emptyList())
+    private var disabledSubscriptionUrls by mutableStateOf<Set<String>>(emptySet())
     private var isLoadingSubscription by mutableStateOf(false)
     private var speedTestRunning by mutableStateOf(false)
     private var speedTestStatus by mutableStateOf("Тест скорости доступен после подключения")
@@ -381,8 +382,12 @@ class MainActivity : ComponentActivity() {
         wallpaperUri = prefs.getString("wallpaper_uri", null)?.let { runCatching { Uri.parse(it) }.getOrNull() }
         serviceTargets = loadServiceTargets(prefs)
         val savedSubscriptionUrls = prefs.getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
-        subscriptionUrls = (savedSubscriptionUrls + BUNKER_MIX_URL).distinct()
-        prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet()).apply()
+        val subscriptionsInitialized = prefs.getBoolean("subscriptions_initialized", false)
+        // Seed Bunker MIX only on first launch; removed subscriptions stay removed.
+        subscriptionUrls = if (subscriptionsInitialized) savedSubscriptionUrls else listOf(BUNKER_MIX_URL)
+        disabledSubscriptionUrls = prefs.getStringSet("disabled_subscription_urls", emptySet())?.toSet().orEmpty()
+        prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet())
+            .putBoolean("subscriptions_initialized", true).apply()
         setContent {
             val runtimeMessage by VpnStatus.message.collectAsState()
             val connected by VpnStatus.connected.collectAsState()
@@ -424,6 +429,8 @@ class MainActivity : ComponentActivity() {
                     saveServiceTargets(prefs, updated)
                 },
                 subscriptionCount = subscriptionUrls.size,
+                subscriptionUrls = subscriptionUrls,
+                disabledSubscriptionUrls = disabledSubscriptionUrls,
                 isLoadingSubscription = isLoadingSubscription,
                 speedTestRunning = speedTestRunning,
                 speedTestStatus = speedTestStatus,
@@ -439,6 +446,8 @@ class MainActivity : ComponentActivity() {
                 onImport = ::pickConfigFile,
                 onAddSubscription = ::addSubscription,
                 onRefreshSubscriptions = ::refreshSubscriptions,
+                onToggleSubscription = ::toggleSubscription,
+                onRemoveSubscription = ::removeSubscription,
                 onDeleteUnavailable = ::deleteUnavailable,
                 onRunSpeedTest = ::runSpeedTest,
                 autoMode = autoMode,
@@ -621,8 +630,32 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    private fun toggleSubscription(url: String) {
+        disabledSubscriptionUrls = if (url in disabledSubscriptionUrls) disabledSubscriptionUrls - url else disabledSubscriptionUrls + url
+        getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
+            .putStringSet("disabled_subscription_urls", disabledSubscriptionUrls).apply()
+        testResults = testResults.filterKeys { id -> importedServers.firstOrNull { it.id == id }?.subscriptionId != url }
+        importMessage = if (url in disabledSubscriptionUrls) "Подписка отключена: её серверы исключены из проверки и авто-выбора." else "Подписка включена."
+    }
+
+    private fun removeSubscription(url: String) {
+        if (VpnStatus.connected.value) {
+            importMessage = "Отключи VPN перед удалением подписки."
+            return
+        }
+        subscriptionUrls = subscriptionUrls.filterNot { it == url }
+        disabledSubscriptionUrls = disabledSubscriptionUrls - url
+        getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
+            .putStringSet("subscription_urls", subscriptionUrls.toSet())
+            .putStringSet("disabled_subscription_urls", disabledSubscriptionUrls).apply()
+        val removedIds = importedServers.filter { it.subscriptionId == url }.map { it.id }.toSet()
+        saveServers(importedServers.filterNot { it.subscriptionId == url })
+        testResults = testResults.filterKeys { it !in removedIds }
+        importMessage = "Подписка удалена вместе с её серверами."
+    }
+
     private fun refreshSubscriptions() {
-        val urls = subscriptionUrls.toList()
+        val urls = subscriptionUrls.filterNot { it in disabledSubscriptionUrls }
         if (urls.isEmpty() || isLoadingSubscription) return
         isLoadingSubscription = true
         Thread {
@@ -736,7 +769,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (isTestingServers) return
-        val candidates = importedServers.toList()
+        val candidates = importedServers.filter { it.subscriptionId == null || it.subscriptionId !in disabledSubscriptionUrls }
         val selectedTargets = serviceTargets.filter { it.enabled }
         if (selectedTargets.isEmpty()) {
             VpnStatus.update("Выбери хотя бы один сервис в разделе «Ещё → Сервисы проверки»", false)
@@ -852,6 +885,8 @@ private fun OnPulseApp(
     serviceTargets: List<ServiceCheckTarget>,
     onServiceTargetsChange: (List<ServiceCheckTarget>) -> Unit,
     subscriptionCount: Int,
+    subscriptionUrls: List<String>,
+    disabledSubscriptionUrls: Set<String>,
     isLoadingSubscription: Boolean,
     speedTestRunning: Boolean,
     speedTestStatus: String,
@@ -861,6 +896,8 @@ private fun OnPulseApp(
     onImport: () -> Unit,
     onAddSubscription: (String, String) -> Unit,
     onRefreshSubscriptions: () -> Unit,
+    onToggleSubscription: (String) -> Unit,
+    onRemoveSubscription: (String) -> Unit,
     onDeleteUnavailable: () -> Unit,
     onRunSpeedTest: () -> Unit,
     onRunServerCheck: () -> Unit,
@@ -965,7 +1002,7 @@ private fun OnPulseApp(
                         label = "onpulse-screen-transition"
                     ) { tab ->
                         if (tab == 1) {
-                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
+                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, subscriptionUrls, disabledSubscriptionUrls, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onToggleSubscription, onRemoveSubscription, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
                         } else {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 when (tab) {
@@ -1270,11 +1307,15 @@ private fun ServersPanel(
     testResults: Map<String, ServerTestResult>,
     serviceTargets: List<ServiceCheckTarget>,
     subscriptionCount: Int,
+    subscriptionUrls: List<String>,
+    disabledSubscriptionUrls: Set<String>,
     isLoadingSubscription: Boolean,
     importMessage: String?,
     onImport: () -> Unit,
     onAddSubscription: (String, String) -> Unit,
     onRefreshSubscriptions: () -> Unit,
+    onToggleSubscription: (String) -> Unit,
+    onRemoveSubscription: (String) -> Unit,
     onDeleteUnavailable: () -> Unit,
     onRunServerCheck: () -> Unit,
     onConnectSelected: () -> Unit,
@@ -1282,6 +1323,7 @@ private fun ServersPanel(
 ) {
     var subscriptionUrl by remember { mutableStateOf("") }
     var subscriptionName by remember { mutableStateOf("") }
+    var pendingSubscriptionRemoval by remember { mutableStateOf<String?>(null) }
     var serverSearch by remember { mutableStateOf("") }
     var serverFilter by remember { mutableStateOf("Все") }
     val visibleServers = servers.filter { server ->
@@ -1299,6 +1341,21 @@ private fun ServersPanel(
     val groupedServers = visibleServers.groupBy { it.subscriptionId ?: "__local__" }
         .toSortedMap(compareBy<String> { when (it) { BUNKER_MIX_URL -> 0; "__local__" -> 2; else -> 1 } }.thenBy { it })
     var expandedGroups by remember(groupedServers.keys.toList()) { mutableStateOf(groupedServers.keys.toSet()) }
+    pendingSubscriptionRemoval?.let { url ->
+        val displayName = servers.firstOrNull { it.subscriptionId == url }?.subscriptionName
+            ?: if (url == BUNKER_MIX_URL) "Бункер MIX" else runCatching { URL(url).host }.getOrDefault("Подписка")
+        AlertDialog(
+            onDismissRequest = { pendingSubscriptionRemoval = null },
+            title = { Text("Удалить подписку?") },
+            text = { Text("$displayName и все её серверы будут удалены с устройства. Это не отменяет подписку у провайдера.") },
+            confirmButton = {
+                TextButton(onClick = { onRemoveSubscription(url); pendingSubscriptionRemoval = null }) {
+                    Text("УДАЛИТЬ", color = theme.accent)
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingSubscriptionRemoval = null }) { Text("ОТМЕНА") } }
+        )
+    }
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(top = 30.dp, bottom = 20.dp),
@@ -1359,14 +1416,35 @@ private fun ServersPanel(
             ) {
                 Text("ПОДПИСКИ · $subscriptionCount", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
                 Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(theme.background.copy(alpha = 0.75f)).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DepthIcon("globe", theme.accent, Modifier.size(25.dp))
-                    Spacer(Modifier.width(9.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text("🔀 БУНКЕР MIX", color = theme.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Встроенная подписка · обновляется вместе с остальными", color = theme.muted, fontSize = 9.sp)
+                Text("УПРАВЛЕНИЕ ИСТОЧНИКАМИ", color = theme.muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                Spacer(Modifier.height(6.dp))
+                if (subscriptionUrls.isEmpty()) {
+                    Text("Подписок пока нет.", color = theme.muted, fontSize = 11.sp)
+                }
+                subscriptionUrls.forEach { url ->
+                    val displayName = servers.firstOrNull { it.subscriptionId == url }?.subscriptionName
+                        ?: if (url == BUNKER_MIX_URL) "🔀 Бункер MIX" else runCatching { URL(url).host }.getOrDefault("Подписка")
+                    val disabled = url in disabledSubscriptionUrls
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(theme.background.copy(alpha = 0.75f)).padding(horizontal = 9.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DepthIcon("globe", if (disabled) theme.muted else theme.accent, Modifier.size(27.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(displayName, color = theme.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(if (disabled) "ОТКЛЮЧЕНА · не участвует в авто-выборе" else "АКТИВНА · ${servers.count { it.subscriptionId == url }} серверов",
+                                color = if (disabled) theme.muted else Color(0xFF3FA879), fontSize = 8.sp, maxLines = 2)
+                        }
+                        TextButton(onClick = { onToggleSubscription(url) }, enabled = !isLoadingSubscription, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                            Text(if (disabled) "ВКЛ" else "ВЫКЛ", color = theme.accent, fontSize = 9.sp)
+                        }
+                        TextButton(onClick = { pendingSubscriptionRemoval = url }, enabled = !isLoadingSubscription, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                            Text("УДАЛИТЬ", color = theme.accent, fontSize = 9.sp)
+                        }
                     }
-                    Text("AUTO", color = Color(0xFF3FA879), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
