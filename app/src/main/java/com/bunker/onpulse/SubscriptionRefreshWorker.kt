@@ -137,9 +137,9 @@ class SubscriptionRefreshWorker(
 
     /**
      * VpnStatus is process-local and may still be false after Android recreates
-     * the app process while the system VPN service remains active. Consult the
-     * active network as a second guard so a background refresh never races a
-     * live tunnel or replaces its saved server list.
+     * the app process while the system VPN service remains active. Inspect all
+     * Android networks so split-tunnel exclusions or a recreated process cannot
+     * hide a live tunnel or let a refresh replace its saved server list.
      */
     private fun isSystemVpnActive(): Boolean = runCatching {
         val manager = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
