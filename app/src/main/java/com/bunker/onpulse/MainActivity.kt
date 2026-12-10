@@ -369,7 +369,7 @@ class MainActivity : ComponentActivity() {
             ) }
             var selectedTab by remember { mutableIntStateOf(0) }
             OnPulseApp(
-                theme = themes[selectedTheme].copy(accent = colorFromHex(customAccentHex, themes[selectedTheme].accent)),
+                baseTheme = themes[selectedTheme].copy(accent = colorFromHex(customAccentHex, themes[selectedTheme].accent)),
                 selectedTheme = selectedTheme,
                 customAccentHex = customAccentHex,
                 onCustomAccentHexChange = { value ->
@@ -937,7 +937,7 @@ private fun OnPulseApp(
                                 2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
                                 else -> {
                                     ThemePanel(
-                                        baseTheme = theme,
+                                        theme = theme,
                                         selected = selectedTheme,
                                         onSelect = onThemeSelected,
                                         customAccentHex = customAccentHex,
