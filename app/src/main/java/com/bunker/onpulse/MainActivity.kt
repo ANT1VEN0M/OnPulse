@@ -1820,7 +1820,7 @@ private fun ServersPanel(
         }
         if (importMessage != null) {
             item(key = "servers_import_message") {
-                Text(importMessage, color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+                Text(localizedRuntimeMessage(importMessage), color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
             }
         }
     }
@@ -1911,7 +1911,7 @@ private fun ServiceChecksPanel(
         )
         if (error != null) {
             Spacer(Modifier.height(5.dp))
-            Text(error.orEmpty(), color = theme.accent, fontSize = 11.sp)
+            Text(localizedRuntimeMessage(error.orEmpty()), color = theme.accent, fontSize = 11.sp)
         }
         Spacer(Modifier.height(8.dp))
         Button(
