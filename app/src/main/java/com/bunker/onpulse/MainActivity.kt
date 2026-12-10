@@ -187,7 +187,12 @@ class MainActivity : ComponentActivity() {
         val manager = getSystemService(ActivityManager::class.java)
         val exit = runCatching {
             manager.getHistoricalProcessExitReasons(packageName, 0, 12)
-                .firstOrNull { it.timestamp >= previousLaunch && it.timestamp <= now }
+                .firstOrNull {
+                    it.timestamp >= previousLaunch && it.timestamp <= now &&
+                        (it.reason == ApplicationExitInfo.REASON_CRASH_NATIVE ||
+                            it.reason == ApplicationExitInfo.REASON_CRASH ||
+                            it.reason == ApplicationExitInfo.REASON_ANR)
+                }
         }.getOrNull()
         prefs.edit().putLong("last_launch_time", now).apply()
         if (exit == null) return null
