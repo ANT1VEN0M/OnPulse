@@ -179,8 +179,18 @@ internal object XrayEngine {
 
     fun start(config: String) {
         invoke("runXray", JSONObject().put("xrayJson", config))
-        Log.i(TAG, "Xray started")
+        repeat(20) {
+            if (isRunning()) {
+                Log.i(TAG, "Xray started and reports running")
+                return
+            }
+            Thread.sleep(100)
+        }
+        error("Xray не подтвердил запуск (getXrayState=false)")
     }
+
+    fun isRunning(): Boolean =
+        invoke("getXrayState").optBoolean("running", false)
 
     fun stop() {
         runCatching { invoke("stopXray") }
