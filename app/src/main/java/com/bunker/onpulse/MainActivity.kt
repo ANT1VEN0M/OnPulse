@@ -540,6 +540,7 @@ class MainActivity : ComponentActivity() {
                 onRemoveSubscription = ::removeSubscription,
                 onDeleteUnavailable = ::deleteUnavailable,
                 onRemoveServer = ::removeServer,
+                onRenameServer = ::renameServer,
                 onRunSpeedTest = ::runSpeedTest,
                 autoMode = autoMode,
                 trafficDownload = trafficRxText,
@@ -892,6 +893,15 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    private fun renameServer(serverId: String, newName: String) {
+        val normalized = newName.trim().take(80)
+        if (normalized.isBlank()) return
+        saveServers(importedServers.map { server ->
+            if (server.id == serverId) server.copy(name = normalized) else server
+        })
+        importMessage = "Название сервера изменено."
+    }
+
     private fun removeServer(serverId: String) {
         if (VpnStatus.connected.value) {
             importMessage = "Отключи VPN перед удалением сервера."
@@ -1131,6 +1141,7 @@ private fun OnPulseApp(
     onRemoveSubscription: (String) -> Unit,
     onDeleteUnavailable: () -> Unit,
     onRemoveServer: (String) -> Unit,
+    onRenameServer: (String, String) -> Unit,
     onRunSpeedTest: () -> Unit,
     onRunServerCheck: () -> Unit,
     onConnectSelected: () -> Unit,
@@ -1260,7 +1271,7 @@ private fun OnPulseApp(
                         label = "onpulse-screen-transition"
                     ) { tab ->
                         if (tab == 1) {
-                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, subscriptionUrls, subscriptionUpdatedAt, subscriptionNameOverrides, onRenameSubscription, disabledSubscriptionUrls, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onRefreshSubscription, onToggleSubscription, onRemoveSubscription, onDeleteUnavailable, onRemoveServer, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
+                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, subscriptionUrls, subscriptionUpdatedAt, subscriptionNameOverrides, onRenameSubscription, disabledSubscriptionUrls, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onRefreshSubscription, onToggleSubscription, onRemoveSubscription, onDeleteUnavailable, onRemoveServer, onRenameServer, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
                         } else {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 when (tab) {
@@ -1599,6 +1610,7 @@ private fun ServersPanel(
     onRemoveSubscription: (String) -> Unit,
     onDeleteUnavailable: () -> Unit,
     onRemoveServer: (String) -> Unit,
+    onRenameServer: (String, String) -> Unit,
     onRunServerCheck: () -> Unit,
     onConnectSelected: () -> Unit,
     modifier: Modifier = Modifier
@@ -1618,6 +1630,8 @@ private fun ServersPanel(
     var pendingSubscriptionRename by remember { mutableStateOf<String?>(null) }
     var subscriptionRenameDraft by remember { mutableStateOf("") }
     var pendingServerRemoval by remember { mutableStateOf<ServerConfig?>(null) }
+    var pendingServerRename by remember { mutableStateOf<ServerConfig?>(null) }
+    var serverRenameDraft by remember { mutableStateOf("") }
     var subscriptionsExpanded by remember { mutableStateOf(false) }
     var communityCatalogExpanded by remember { mutableStateOf(false) }
     var autoRefreshHours by remember { mutableIntStateOf(context.getSharedPreferences("onpulse_ui", android.content.Context.MODE_PRIVATE).getInt("subscription_refresh_hours", 0)) }
@@ -1640,6 +1654,34 @@ private fun ServersPanel(
     val groupedServers = visibleServers.groupBy { it.subscriptionId ?: "__local__" }
         .toSortedMap(compareBy<String> { when (it) { BUNKER_MIX_URL -> 0; "__local__" -> 2; else -> 1 } }.thenBy { it })
     var expandedGroups by remember(groupedServers.keys.toList()) { mutableStateOf(groupedServers.keys.toSet()) }
+    pendingServerRename?.let { server ->
+        AlertDialog(
+            onDismissRequest = { pendingServerRename = null },
+            title = { Text(localizedText("Переименовать сервер")) },
+            text = {
+                OutlinedTextField(
+                    value = serverRenameDraft,
+                    onValueChange = { serverRenameDraft = it.take(80) },
+                    singleLine = true,
+                    label = { Text(localizedText("Название")) }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRenameServer(server.id, serverRenameDraft)
+                    pendingServerRename = null
+                }, enabled = serverRenameDraft.isNotBlank()) {
+                    Text(localizedText("СОХРАНИТЬ"), color = theme.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingServerRename = null }) { Text(localizedText("ОТМЕНА")) }
+            },
+            containerColor = theme.surface,
+            titleContentColor = theme.text,
+            textContentColor = theme.muted
+        )
+    }
     pendingServerRemoval?.let { server ->
         AlertDialog(
             onDismissRequest = { pendingServerRemoval = null },
@@ -2024,6 +2066,13 @@ private fun ServersPanel(
                                 } else {
                                     Text(localizedText("ЕЩЁ НЕ ПРОВЕРЕН"), color = theme.muted, fontSize = 9.sp)
                                 }
+                            }
+                            TextButton(
+                                onClick = { serverRenameDraft = server.name; pendingServerRename = server },
+                                contentPadding = PaddingValues(horizontal = 4.dp),
+                                modifier = Modifier.widthIn(min = 30.dp)
+                            ) {
+                                Text("✎", color = theme.muted, fontSize = 16.sp)
                             }
                             TextButton(
                                 onClick = { toggleFavorite(server.id) },
