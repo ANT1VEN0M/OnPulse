@@ -48,6 +48,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -928,29 +934,43 @@ private fun OnPulseApp(
                 }
                 Spacer(Modifier.height(22.dp))
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (selectedTab == 1) {
-                        ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
-                    } else {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                            when (selectedTab) {
-                                0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], serviceTargets, crashReportAvailable, onCopyCrashReport, onVpnAction)
-                                2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
-                                else -> {
-                                    ThemePanel(
-                                        theme = theme,
-                                        selected = selectedTheme,
-                                        onSelect = onThemeSelected,
-                                        customAccentHex = customAccentHex,
-                                        onCustomAccentHexChange = onCustomAccentHexChange,
-                                        hasWallpaper = wallpaperUri != null,
-                                        onPickWallpaper = onPickWallpaper,
-                                        onResetWallpaper = onResetWallpaper
-                                    )
-                                    Spacer(Modifier.height(26.dp))
-                                    ServiceChecksPanel(theme, serviceTargets, onServiceTargetsChange)
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + slideInHorizontally(
+                                initialOffsetX = { it / 14 },
+                                animationSpec = tween(220)
+                            )) togetherWith (fadeOut(tween(150)) + slideOutHorizontally(
+                                targetOffsetX = { -it / 14 },
+                                animationSpec = tween(150)
+                            ))
+                        },
+                        label = "onpulse-screen-transition"
+                    ) { tab ->
+                        if (tab == 1) {
+                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
+                        } else {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                when (tab) {
+                                    0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], serviceTargets, crashReportAvailable, onCopyCrashReport, onVpnAction)
+                                    2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
+                                    else -> {
+                                        ThemePanel(
+                                            theme = theme,
+                                            selected = selectedTheme,
+                                            onSelect = onThemeSelected,
+                                            customAccentHex = customAccentHex,
+                                            onCustomAccentHexChange = onCustomAccentHexChange,
+                                            hasWallpaper = wallpaperUri != null,
+                                            onPickWallpaper = onPickWallpaper,
+                                            onResetWallpaper = onResetWallpaper
+                                        )
+                                        Spacer(Modifier.height(26.dp))
+                                        ServiceChecksPanel(theme, serviceTargets, onServiceTargetsChange)
+                                    }
                                 }
+                                Spacer(Modifier.height(20.dp))
                             }
-                            Spacer(Modifier.height(20.dp))
                         }
                     }
                 }
