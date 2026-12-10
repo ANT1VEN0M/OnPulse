@@ -4,6 +4,7 @@ import com.bunker.onpulse.ServerConfig
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.Socket
 import java.net.URL
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
@@ -66,7 +67,7 @@ private data class EndpointResult(
 )
 
 object ServerTester {
-    private const val MAX_PARALLEL_REQUESTS = 32
+    private const val MAX_PARALLEL_REQUESTS = 12
 
     fun testAll(
         servers: List<ServerConfig>,
@@ -78,10 +79,16 @@ object ServerTester {
 
         val results = mutableListOf<ServerTestResult>()
         var engineRunning = false
+        var scanCompleted = false
         val executor = Executors.newFixedThreadPool(MAX_PARALLEL_REQUESTS)
         try {
-            onProgress("Подготовка проверки: ${servers.size} серверов")
+            onProgress("Серверов: ${servers.size} · Сайтов на сервер: ${targets.size}")
             val batch = XrayEngine.buildProbeBatchConfig(servers.map { it.raw })
+            val validServerCount = batch.validIndices.size
+            val totalRequests = validServerCount * targets.size
+            onProgress(
+                "Подготовлено серверов: $validServerCount/${servers.size} · HTTP-запросов: $totalRequests"
+            )
             batch.errors.forEach { (index, reason) ->
                 val result = ServerTestResult(
                     servers[index], false, Long.MAX_VALUE,
@@ -93,9 +100,16 @@ object ServerTester {
             }
             if (batch.validIndices.isEmpty()) return sortResults(results)
 
+            // Do not turn a global Xray startup failure into hundreds of
+            // misleading "dead server" results. A failed batch says nothing
+            // about the individual subscriptions.
             XrayEngine.startProbeBatch(batch.config)
             engineRunning = true
-            Thread.sleep(250)
+            // runXray returning does not guarantee that every local SOCKS
+            // inbound is already listening, especially after a previous VPN
+            // session has just stopped. Never classify servers while the
+            // shared probe engine is still bringing its listeners up.
+            waitForProbeListeners(batch.validIndices)
 
             val completion = ExecutorCompletionService<EndpointResult>(executor)
             var submitted = 0
@@ -109,6 +123,7 @@ object ServerTester {
             }
 
             val collected = mutableMapOf<Int, MutableList<EndpointResult>>()
+            var completedServers = 0
             repeat(submitted) { completed ->
                 val result = runCatching { completion.take().get() }.getOrElse {
                     EndpointResult(-1, "Проверка", null, it.message ?: "Ошибка потока")
@@ -133,14 +148,44 @@ object ServerTester {
                             serviceResults = serviceResults
                         )
                         results.add(serverResult)
-                        onServerResult(serverResult)
+                        completedServers++
                     }
                 }
                 if ((completed + 1) % 4 == 0 || completed == submitted - 1) {
-                    onProgress("Проверено запросов: ${completed + 1}/$submitted")
+                    onProgress(
+                        "Серверов готово: $completedServers/$validServerCount · " +
+                            "HTTP-запросы: ${completed + 1}/$submitted"
+                    )
                 }
             }
+
+            // If every request failed while connecting to the local SOCKS
+            // listeners, the probe engine died or its listeners disappeared.
+            // That is an infrastructure failure, not evidence that every
+            // remote server is dead. Keep the previous results untouched.
+            val endpointResults = collected.values.flatten()
+            val allFailedAtLocalProxy = endpointResults.isNotEmpty() &&
+                endpointResults.all { result ->
+                    result.elapsedMs == null &&
+                        result.failure.orEmpty().contains("127.0.0.1")
+                }
+            if (allFailedAtLocalProxy) {
+                throw IllegalStateException(
+                    "Проверочный Xray потерял локальные SOCKS-порты. Серверы не признаны мёртвыми."
+                )
+            }
+
+            // Publish per-server results only after the shared probe batch has
+            // completed and passed the infrastructure checks above.
+            results.filter { it.server.id in collected.keys }.forEach(onServerResult)
+            scanCompleted = true
         } catch (error: Exception) {
+            if (!scanCompleted) {
+                throw IllegalStateException(
+                    "Проверка Xray прервалась. Результаты не засчитаны, серверы не признаны мёртвыми: ${error.message ?: error.javaClass.simpleName}",
+                    error
+                )
+            }
             val reason = error.message ?: error.javaClass.simpleName
             servers.forEach { server ->
                 if (results.none { it.server.id == server.id }) {
@@ -160,8 +205,43 @@ object ServerTester {
         return sortResults(results)
     }
 
+    private fun waitForProbeListeners(validIndices: Set<Int>) {
+        require(validIndices.isNotEmpty()) { "Нет проверочных SOCKS-портов" }
+        val ordered = validIndices.sorted()
+        // A few evenly distributed ports are enough to verify that Xray has
+        // finished creating the batch listeners without opening thousands of
+        // short-lived sockets for large subscriptions.
+        val sampleCount = minOf(ordered.size, 16)
+        // Avoid dividing by (sampleCount - 1) when a single server is tested.
+        val sample = if (sampleCount <= 1 || sampleCount == ordered.size) ordered else
+            (0 until sampleCount).map { position ->
+                ordered[(position.toLong() * (ordered.size - 1) / (sampleCount - 1)).toInt()]
+            }.distinct()
+        val deadline = System.nanoTime() + 10_000_000_000L
+        var lastMissingPort = -1
+        while (System.nanoTime() < deadline) {
+            lastMissingPort = sample.firstOrNull { index ->
+                val socket = Socket()
+                try {
+                    socket.connect(InetSocketAddress("127.0.0.1", 20000 + index), 250)
+                    false
+                } catch (_: Exception) {
+                    true
+                } finally {
+                    runCatching { socket.close() }
+                }
+            }?.let { 20000 + it } ?: -1
+            if (lastMissingPort == -1) return
+            Thread.sleep(150)
+        }
+        throw IllegalStateException(
+            "Проверочный Xray запустился, но SOCKS-порты не готовы (пример порта: $lastMissingPort). Серверы не признаны мёртвыми."
+        )
+    }
+
     private fun sortResults(results: List<ServerTestResult>): List<ServerTestResult> =
         results.sortedWith(compareByDescending<ServerTestResult> { it.passed }.thenBy { it.averageMs })
+
 
     private fun checkEndpoint(
         serverIndex: Int,

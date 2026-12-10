@@ -104,13 +104,14 @@ internal object XrayEngine {
             ?: error("libXray не вернул список outbounds")
         require(sourceOutbounds.length() > 0) { "В конфигурации нет рабочих outbound" }
 
-        val outbounds = JSONArray()
-        for (index in 0 until sourceOutbounds.length()) {
-            val outbound = sourceOutbounds.optJSONObject(index) ?: continue
-            if (index == 0) outbound.put("tag", "proxy")
-            outbounds.put(outbound)
-        }
-        require(outbounds.length() > 0) { "Не удалось подготовить outbound" }
+        // Use the same single primary outbound as the successful batch probe.
+        // Keeping converter side-outbounds here can leave an unused/malformed
+        // outbound in the TUN config and make testXray reject the whole tunnel
+        // with "no validation in outbound".
+        val primaryOutbound = sourceOutbounds.optJSONObject(0)?.let { JSONObject(it.toString()) }
+            ?: error("libXray не вернул основной outbound")
+        primaryOutbound.put("tag", "proxy")
+        val outbounds = JSONArray().put(primaryOutbound)
 
         val tunSettings = JSONObject()
             .put("name", "OnPulse")
@@ -223,7 +224,24 @@ internal object XrayEngine {
 
     fun stop() {
         runCatching { invoke("stopXray") }
-            .onFailure { Log.w(TAG, "Xray stop warning", it) }
+            .onFailure { Log.w(TAG, "Xray stop command warning", it) }
+
+        // stopXray can return before the native process has fully released its
+        // listeners. Starting the real VPN immediately after a probe batch
+        // otherwise races the old Xray instance and can leave the tunnel down.
+        var stopped = false
+        for (attempt in 0 until 50) {
+            val running = runCatching { isRunning() }.getOrDefault(true)
+            if (!running) {
+                stopped = true
+                break
+            }
+            Thread.sleep(100)
+        }
+        check(stopped || runCatching { !isRunning() }.getOrDefault(false)) {
+            "Xray не подтвердил остановку за 5 секунд; новый туннель не запускался"
+        }
+
         runCatching { libClass.getMethod("resetDNS").invoke(null) }
             .onFailure { Log.w(TAG, "DNS reset warning", it) }
         // Do not call registerDialerController(null): upstream appends a closure
@@ -231,7 +249,7 @@ internal object XrayEngine {
         // Keep the one registered proxy alive, but detach the finished service.
         // A later VPN session reuses the same proxy and updates its weak target.
         // The active service is detached by the caller through detachService().
-        Log.i(TAG, "Xray stopped")
+        Log.i(TAG, "Xray stopped and native state confirmed")
     }
 
     fun detachService(service: VpnService) {
