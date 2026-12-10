@@ -30,7 +30,22 @@ data class ServiceCheckTarget(
             ServiceCheckTarget("Avito", "https://www.avito.ru/", enabled = false),
             ServiceCheckTarget("Discord", "https://discord.com/app", enabled = false),
             ServiceCheckTarget("Steam", "https://store.steampowered.com/", enabled = false),
-            ServiceCheckTarget("WhatsApp", "https://web.whatsapp.com/", enabled = false)
+            ServiceCheckTarget("WhatsApp", "https://web.whatsapp.com/", enabled = false),
+            ServiceCheckTarget("VK Видео", "https://vkvideo.ru/", enabled = false),
+            ServiceCheckTarget("TikTok", "https://www.tiktok.com/", enabled = false),
+            ServiceCheckTarget("Instagram", "https://www.instagram.com/", enabled = false),
+            ServiceCheckTarget("Facebook", "https://www.facebook.com/", enabled = false),
+            ServiceCheckTarget("X", "https://x.com/", enabled = false),
+            ServiceCheckTarget("Reddit", "https://www.reddit.com/", enabled = false),
+            ServiceCheckTarget("Netflix", "https://www.netflix.com/", enabled = false),
+            ServiceCheckTarget("Spotify", "https://open.spotify.com/", enabled = false),
+            ServiceCheckTarget("Twitch", "https://www.twitch.tv/", enabled = false),
+            ServiceCheckTarget("GitHub", "https://github.com/", enabled = false),
+            ServiceCheckTarget("RuTube", "https://rutube.ru/", enabled = false),
+            ServiceCheckTarget("Мегамаркет", "https://megamarket.ru/", enabled = false),
+            ServiceCheckTarget("DNS", "https://www.dns-shop.ru/", enabled = false),
+            ServiceCheckTarget("AliExpress", "https://aliexpress.ru/", enabled = false),
+            ServiceCheckTarget("Яндекс", "https://ya.ru/", enabled = false)
         )
     }
 }
