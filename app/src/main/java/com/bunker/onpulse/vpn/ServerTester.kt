@@ -166,8 +166,7 @@ object ServerTester {
             val endpointResults = collected.values.flatten()
             val allFailedAtLocalProxy = endpointResults.isNotEmpty() &&
                 endpointResults.all { result ->
-                    result.elapsedMs == null &&
-                        result.failure.orEmpty().contains("127.0.0.1")
+                    result.elapsedMs == null && isLocalProxyFailure(result.failure.orEmpty())
                 }
             if (allFailedAtLocalProxy) {
                 throw IllegalStateException(
@@ -225,17 +224,8 @@ object ServerTester {
         val deadline = System.nanoTime() + 10_000_000_000L
         var lastMissingPort = -1
         while (System.nanoTime() < deadline) {
-            lastMissingPort = sample.firstOrNull { index ->
-                val socket = Socket()
-                try {
-                    socket.connect(InetSocketAddress("127.0.0.1", 20000 + index), 250)
-                    false
-                } catch (_: Exception) {
-                    true
-                } finally {
-                    runCatching { socket.close() }
-                }
-            }?.let { 20000 + it } ?: -1
+            lastMissingPort = sample.firstOrNull { index -> !isSocksReady(20000 + index) }
+                ?.let { 20000 + it } ?: -1
             if (lastMissingPort == -1) return
             Thread.sleep(150)
         }
@@ -246,6 +236,39 @@ object ServerTester {
 
     private fun sortResults(results: List<ServerTestResult>): List<ServerTestResult> =
         results.sortedWith(compareByDescending<ServerTestResult> { it.passed }.thenBy { it.averageMs })
+
+    /**
+     * A TCP listener is not enough: after a fast stop/start cycle an old or
+     * half-initialized local listener can accept TCP but fail the SOCKS5
+     * negotiation. Verify the actual proxy protocol before sending HTTP checks.
+     */
+    private fun isSocksReady(port: Int): Boolean {
+        val socket = Socket()
+        return try {
+            socket.connect(InetSocketAddress("127.0.0.1", port), 400)
+            socket.soTimeout = 700
+            val output = socket.getOutputStream()
+            val input = socket.getInputStream()
+            output.write(byteArrayOf(0x05, 0x01, 0x00))
+            output.flush()
+            val version = input.read()
+            val method = input.read()
+            version == 0x05 && method == 0x00
+        } catch (_: Exception) {
+            false
+        } finally {
+            runCatching { socket.close() }
+        }
+    }
+
+    private fun isLocalProxyFailure(message: String): Boolean {
+        val value = message.lowercase()
+        return listOf(
+            "127.0.0.1", "localhost", "socks", "proxy",
+            "connection refused", "connection reset",
+            "failed to connect", "no route to host"
+        ).any(value::contains)
+    }
 
 
     private fun checkEndpoint(
