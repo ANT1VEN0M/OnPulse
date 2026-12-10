@@ -323,7 +323,8 @@ class MainActivity : ComponentActivity() {
                 onRefreshSubscriptions = ::refreshSubscriptions,
                 onDeleteUnavailable = ::deleteUnavailable,
                 onRunSpeedTest = ::runSpeedTest,
-                onVpnAction = { if (connected) stopVpn() else requestVpnPermission() }
+                onVpnAction = { if (connected) stopVpn() else requestVpnPermission() },
+                onRunServerCheck = ::runServerCheck
             )
         }
     }
@@ -549,7 +550,9 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun runAutoSelection() {
+    private fun runAutoSelection() = runServerCheck(autoConnect = true)
+
+    private fun runServerCheck(autoConnect: Boolean) {
         if (isTestingServers) return
         val candidates = importedServers.toList()
         if (candidates.isEmpty()) {
@@ -569,14 +572,19 @@ class MainActivity : ComponentActivity() {
                     }
                 )
                 runOnUiThread { testResults = passed.associateBy { it.server.id } }
-                val best = passed.firstOrNull { it.passed }
+                val preferred = selectedServerId?.let { id -> passed.firstOrNull { it.server.id == id && it.passed } }
+                val best = preferred ?: passed.firstOrNull { it.passed }
                 if (best == null) {
                     val reason = passed.firstOrNull()?.detail ?: "Проверка не вернула результатов"
                     VpnStatus.update("Нет прошедших серверов (${passed.size}/${candidates.size}). Причина: $reason", false)
                 } else {
                     selectedServerId = best.server.id
-                    VpnStatus.update("Лучший сервер: ${best.server.name} · ${best.averageMs} мс. Подключение…", false)
-                    startVpn(best.server.raw)
+                    if (autoConnect) {
+                        VpnStatus.update("Сервер: ${best.server.name} · ${best.averageMs} мс. Подключение…", false)
+                        startVpn(best.server.raw)
+                    } else {
+                        VpnStatus.update("Проверка завершена. Живых серверов: ${passed.count { it.passed }}. Выбери сервер и нажми Пуск.", false)
+                    }
                 }
             } catch (error: Throwable) {
                 VpnStatus.update("Ошибка проверки: ${error.message ?: "неизвестная ошибка"}", false)
@@ -612,6 +620,7 @@ private fun OnPulseApp(
     servers: List<ServerConfig>,
     selectedServerId: String?,
     onServerSelected: (String) -> Unit,
+    onRunServerCheck: () -> Unit,
     testResults: Map<String, ServerTestResult>,
     subscriptionCount: Int,
     isLoadingSubscription: Boolean,
@@ -625,6 +634,7 @@ private fun OnPulseApp(
     onRefreshSubscriptions: () -> Unit,
     onDeleteUnavailable: () -> Unit,
     onRunSpeedTest: () -> Unit,
+    onRunServerCheck: () -> Unit,
     onCopyCrashReport: () -> Unit,
     onVpnAction: () -> Unit
 ) {
@@ -682,7 +692,7 @@ private fun OnPulseApp(
                 Spacer(Modifier.height(22.dp))
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (selectedTab == 1) {
-                        ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, Modifier.fillMaxSize())
+                        ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, onRunServerCheck, Modifier.fillMaxSize())
                     } else {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             when (selectedTab) {
@@ -879,6 +889,7 @@ private fun ServersPanel(
     onAddSubscription: (String) -> Unit,
     onRefreshSubscriptions: () -> Unit,
     onDeleteUnavailable: () -> Unit,
+    onRunServerCheck: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var subscriptionUrl by remember { mutableStateOf("") }
@@ -891,7 +902,12 @@ private fun ServersPanel(
             Text("СЕРВЕРЫ", color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
         }
         item(key = "servers_count") {
-            Text("СОХРАНЕНО: ${servers.size}", color = theme.muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+            Text("СОХРАНЕНО: ${servers.size} · ЖИВЫХ: ${testResults.values.count { it.passed }}", color = theme.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
+        }
+        item(key = "server_check") {
+            Button(onClick = onRunServerCheck, enabled = servers.isNotEmpty(), modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
+                Text("ПРОВЕРИТЬ СЕРВЕРЫ", color = Color.White)
+            }
         }
         item(key = "subscription_controls") {
             Column(
