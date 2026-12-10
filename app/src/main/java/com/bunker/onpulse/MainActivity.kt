@@ -818,7 +818,7 @@ class MainActivity : ComponentActivity() {
             } catch (error: Throwable) {
                 VpnStatus.update("Ошибка проверки: ${error.message ?: "неизвестная ошибка"}", false)
             } finally {
-                isTestingServers = false
+                runOnUiThread { isTestingServers = false }
             }
         }.start()
     }
