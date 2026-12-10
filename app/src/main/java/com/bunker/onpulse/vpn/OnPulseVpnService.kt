@@ -40,7 +40,9 @@ class OnPulseVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            val generation = commandGeneration.incrementAndGet()
+            val generation = synchronized(commandGeneration) {
+                commandGeneration.incrementAndGet()
+            }
             Thread { stopTunnel(generation, startId) }.start()
             return START_NOT_STICKY
         }
@@ -60,10 +62,13 @@ class OnPulseVpnService : VpnService() {
             return START_NOT_STICKY
         }
 
-        val generation = commandGeneration.incrementAndGet()
-        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-            .putString(KEY_LAST_CONFIG, raw)
-            .apply()
+        val generation = synchronized(commandGeneration) {
+            val next = commandGeneration.incrementAndGet()
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(KEY_LAST_CONFIG, raw)
+                .apply()
+            next
+        }
 
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification("Запуск VPN…"))
@@ -116,9 +121,13 @@ class OnPulseVpnService : VpnService() {
                 runCatching { tun?.close() }
                 tun = null
                 engineStarted = false
-                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                    .remove(KEY_LAST_CONFIG)
-                    .apply()
+                synchronized(commandGeneration) {
+                    if (generation == commandGeneration.get()) {
+                        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                            .remove(KEY_LAST_CONFIG)
+                            .apply()
+                    }
+                }
                 val failedStage = getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE)
                     .getString("last_stage", "этап не определён") ?: "этап не определён"
                 VpnStatus.update(
@@ -190,13 +199,19 @@ class OnPulseVpnService : VpnService() {
     }
 
     private fun stopTunnel(expectedGeneration: Long? = null, startId: Int? = null) {
-        if (expectedGeneration == null) commandGeneration.incrementAndGet()
+        if (expectedGeneration == null) {
+            synchronized(commandGeneration) { commandGeneration.incrementAndGet() }
+        }
         synchronized(lock) {
             if (expectedGeneration != null && expectedGeneration != commandGeneration.get()) return
             stopHealthMonitorLocked()
-            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                .remove(KEY_LAST_CONFIG)
-                .apply()
+            synchronized(commandGeneration) {
+                if (expectedGeneration == null || expectedGeneration == commandGeneration.get()) {
+                    getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                        .remove(KEY_LAST_CONFIG)
+                        .apply()
+                }
+            }
             runCatching { XrayEngine.stop() }
             XrayEngine.detachService(this)
             engineStarted = false
