@@ -384,7 +384,7 @@ class MainActivity : ComponentActivity() {
         val savedSubscriptionUrls = prefs.getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
         val subscriptionsInitialized = prefs.getBoolean("subscriptions_initialized", false)
         // Seed Bunker MIX only on first launch; removed subscriptions stay removed.
-        subscriptionUrls = if (subscriptionsInitialized) savedSubscriptionUrls else listOf(BUNKER_MIX_URL)
+        subscriptionUrls = if (subscriptionsInitialized) savedSubscriptionUrls else (savedSubscriptionUrls + BUNKER_MIX_URL).distinct()
         disabledSubscriptionUrls = prefs.getStringSet("disabled_subscription_urls", emptySet())?.toSet().orEmpty()
         prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet())
             .putBoolean("subscriptions_initialized", true).apply()
@@ -615,8 +615,10 @@ class MainActivity : ComponentActivity() {
                         val before = importedServers.size
                         saveServers((importedServers + parsed).distinctBy { it.raw })
                         subscriptionUrls = (subscriptionUrls + url).distinct()
+                        disabledSubscriptionUrls = disabledSubscriptionUrls - url
                         getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
-                            .putStringSet("subscription_urls", subscriptionUrls.toSet()).apply()
+                            .putStringSet("subscription_urls", subscriptionUrls.toSet())
+                            .putStringSet("disabled_subscription_urls", disabledSubscriptionUrls).apply()
                         importMessage = "Подписка добавлена: +${importedServers.size - before} серверов. Всего: ${importedServers.size}."
                     }
                     isLoadingSubscription = false
