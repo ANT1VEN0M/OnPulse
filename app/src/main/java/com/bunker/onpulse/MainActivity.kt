@@ -317,6 +317,7 @@ class MainActivity : ComponentActivity() {
     private var wallpaperUri by mutableStateOf<Uri?>(null)
     private var subscriptionUrls by mutableStateOf<List<String>>(emptyList())
     private var subscriptionUpdatedAt by mutableStateOf<Map<String, Long>>(emptyMap())
+    private var subscriptionNameOverrides by mutableStateOf<Map<String, String>>(emptyMap())
     private var disabledSubscriptionUrls by mutableStateOf<Set<String>>(emptySet())
     private var isLoadingSubscription by mutableStateOf(false)
     private var speedTestRunning by mutableStateOf(false)
@@ -411,6 +412,10 @@ class MainActivity : ComponentActivity() {
             val json = org.json.JSONObject(prefs.getString("subscription_updated_at", "{}") ?: "{}")
             json.keys().asSequence().associateWith { key -> json.optLong(key, 0L) }.filterValues { it > 0L }
         }.getOrDefault(emptyMap())
+        subscriptionNameOverrides = runCatching {
+            val json = org.json.JSONObject(prefs.getString("subscription_name_overrides", "{}") ?: "{}")
+            json.keys().asSequence().associateWith { key -> json.optString(key) }.filterValues { it.isNotBlank() }
+        }.getOrDefault(emptyMap())
         disabledSubscriptionUrls = prefs.getStringSet("disabled_subscription_urls", emptySet())?.toSet().orEmpty()
         prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet())
             .putBoolean("subscriptions_initialized", true).apply()
@@ -487,6 +492,8 @@ class MainActivity : ComponentActivity() {
                 subscriptionCount = subscriptionUrls.size,
                 subscriptionUrls = subscriptionUrls,
                 subscriptionUpdatedAt = subscriptionUpdatedAt,
+                subscriptionNameOverrides = subscriptionNameOverrides,
+                onRenameSubscription = ::renameSubscription,
                 disabledSubscriptionUrls = disabledSubscriptionUrls,
                 isLoadingSubscription = isLoadingSubscription,
                 speedTestRunning = speedTestRunning,
@@ -738,6 +745,20 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    private fun renameSubscription(url: String, rawName: String) {
+        val name = rawName.trim().take(48)
+        if (name.isBlank()) return
+        subscriptionNameOverrides = subscriptionNameOverrides + (url to name)
+        val renamed = importedServers.map { server ->
+            if (server.subscriptionId == url) server.copy(subscriptionName = name) else server
+        }
+        saveServers(renamed)
+        getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
+            .putString("subscription_name_overrides", org.json.JSONObject(subscriptionNameOverrides).toString())
+            .apply()
+        importMessage = "Название подписки изменено."
+    }
+
     private fun toggleSubscription(url: String) {
         disabledSubscriptionUrls = if (url in disabledSubscriptionUrls) disabledSubscriptionUrls - url else disabledSubscriptionUrls + url
         getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
@@ -754,6 +775,9 @@ class MainActivity : ComponentActivity() {
         subscriptionUrls = subscriptionUrls.filterNot { it == url }
         disabledSubscriptionUrls = disabledSubscriptionUrls - url
         subscriptionUpdatedAt = subscriptionUpdatedAt - url
+        subscriptionNameOverrides = subscriptionNameOverrides - url
+        getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
+            .putString("subscription_name_overrides", org.json.JSONObject(subscriptionNameOverrides).toString()).apply()
         saveSubscriptionUpdatedAt()
         getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
             .putStringSet("subscription_urls", subscriptionUrls.toSet())
@@ -1055,6 +1079,8 @@ private fun OnPulseApp(
     subscriptionCount: Int,
     subscriptionUrls: List<String>,
     subscriptionUpdatedAt: Map<String, Long>,
+    subscriptionNameOverrides: Map<String, String>,
+    onRenameSubscription: (String, String) -> Unit,
     disabledSubscriptionUrls: Set<String>,
     isLoadingSubscription: Boolean,
     speedTestRunning: Boolean,
@@ -1199,7 +1225,7 @@ private fun OnPulseApp(
                         label = "onpulse-screen-transition"
                     ) { tab ->
                         if (tab == 1) {
-                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, subscriptionUrls, subscriptionUpdatedAt, disabledSubscriptionUrls, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onRefreshSubscription, onToggleSubscription, onRemoveSubscription, onDeleteUnavailable, onRemoveServer, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
+                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, subscriptionUrls, subscriptionUpdatedAt, subscriptionNameOverrides, onRenameSubscription, disabledSubscriptionUrls, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onRefreshSubscription, onToggleSubscription, onRemoveSubscription, onDeleteUnavailable, onRemoveServer, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
                         } else {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 when (tab) {
@@ -1525,6 +1551,8 @@ private fun ServersPanel(
     subscriptionCount: Int,
     subscriptionUrls: List<String>,
     subscriptionUpdatedAt: Map<String, Long>,
+    subscriptionNameOverrides: Map<String, String>,
+    onRenameSubscription: (String, String) -> Unit,
     disabledSubscriptionUrls: Set<String>,
     isLoadingSubscription: Boolean,
     importMessage: String?,
