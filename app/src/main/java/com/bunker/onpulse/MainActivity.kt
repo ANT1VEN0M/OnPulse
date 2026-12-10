@@ -1151,19 +1151,7 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             Spacer(Modifier.width(10.dp))
             Switch(checked = autoMode, onCheckedChange = onAutoModeChange)
         }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("↓ ЗАГРУЗКА" to trafficDownload, "↑ ОТДАЧА" to trafficUpload).forEach { (label, value) ->
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(theme.surface).padding(14.dp)) {
-                    Text(label, color = theme.muted, fontSize = 9.sp, letterSpacing = 0.8.sp)
-                    Spacer(Modifier.height(5.dp))
-                    Text(value, color = theme.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        Text("ЗАЩИЩЁННОЕ СОЕДИНЕНИЕ", color = theme.muted, fontSize = 10.sp, letterSpacing = 2.sp)
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                 .background(theme.surface.copy(alpha = 0.9f))
@@ -1173,8 +1161,14 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
         ) {
             DepthIcon("pulse", theme.accent, Modifier.size(42.dp))
             Spacer(Modifier.width(14.dp))
-            Text(message, color = theme.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Text("›", color = theme.muted, fontSize = 28.sp)
+            Text(
+                message,
+                color = if (message.startsWith("Ошибка") || message.contains("no validation", ignoreCase = true))
+                    Color(0xFFFF737B) else theme.muted,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.weight(1f)
+            )
         }
         if (crashReportAvailable) {
             Spacer(Modifier.height(10.dp))
@@ -1182,43 +1176,6 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
                 Text("СКОПИРОВАТЬ ДИАГНОСТИКУ СБОЯ", color = theme.accent, fontSize = 11.sp)
             }
         }
-        if (testResult != null) {
-            Spacer(Modifier.height(18.dp))
-            Text("ДОСТУП К СЕРВИСАМ", color = theme.muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-            Spacer(Modifier.height(8.dp))
-            serviceTargets.filter { it.enabled }.chunked(4).forEach { rowTargets ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    rowTargets.forEach { target ->
-                        val state = testResult.serviceResults[target.name]
-                        val stateColor = when (state) {
-                            true -> Color(0xFF3FA879)
-                            false -> theme.accent
-                            null -> theme.muted.copy(alpha = 0.55f)
-                        }
-                        Column(
-                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                                .background(theme.surface.copy(alpha = 0.92f))
-                                .border(1.dp, stateColor.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                                .padding(vertical = 9.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(when (state) { true -> "✓"; false -> "×"; null -> "·" }, color = stateColor, fontSize = 15.sp)
-                            Text(target.name, color = theme.text, fontSize = 9.sp, maxLines = 1)
-                        }
-                    }
-                    repeat(4 - rowTargets.size) { Spacer(Modifier.weight(1f)) }
-                }
-                Spacer(Modifier.height(6.dp))
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-        Text(
-            if (connected) "Нажми на круг, чтобы отключиться."
-            else "Нажми на круг: тест серверов и автоматическое подключение.",
-            color = theme.muted,
-            fontSize = 11.sp,
-            lineHeight = 17.sp
-        )
     }
 }
 
