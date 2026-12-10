@@ -265,8 +265,15 @@ class MainActivity : ComponentActivity() {
     private val vpnPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             permissionGranted = result.resultCode == Activity.RESULT_OK
-            if (permissionGranted) runAutoSelection()
-            else VpnStatus.update("Разрешение VPN не выдано", false)
+            if (permissionGranted) {
+                val requested = pendingConfig
+                pendingConfig = null
+                if (requested == "AUTO") runAutoSelection()
+                else if (!requested.isNullOrBlank()) startVpn(requested)
+            } else {
+                pendingConfig = null
+                VpnStatus.update("Разрешение VPN не выдано", false)
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -285,7 +292,9 @@ class MainActivity : ComponentActivity() {
         CrashLogCollector.start(this)
         crashReportAvailable = getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE).contains("last_crash_report")
         importedServers = ServerConfigStore.load(getSharedPreferences("onpulse_ui", MODE_PRIVATE))
-        selectedServerId = importedServers.firstOrNull()?.id
+        selectedServerId = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
+            .getString("selected_server_id", importedServers.firstOrNull()?.id)
+            ?.takeIf { id -> importedServers.any { it.id == id } }
         subscriptionUrls = getSharedPreferences("onpulse_ui", MODE_PRIVATE).getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
         setContent {
             val runtimeMessage by VpnStatus.message.collectAsState()
@@ -316,7 +325,11 @@ class MainActivity : ComponentActivity() {
                 speedTestResult = speedTestResult,
                 crashReportAvailable = crashReportAvailable,
                 onCopyCrashReport = ::copyCrashReport,
-                onServerSelected = { selectedServerId = it },
+                onServerSelected = {
+                    selectedServerId = it
+                    getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putString("selected_server_id", it).apply()
+                },
+                onConnectSelected = ::requestSelectedVpn,
                 importMessage = importMessage,
                 onImport = ::pickConfigFile,
                 onAddSubscription = ::addSubscription,
@@ -550,6 +563,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun requestSelectedVpn() {
+        val server = importedServers.firstOrNull { it.id == selectedServerId }
+        if (server == null) {
+            VpnStatus.update("Сначала выбери сервер", false)
+            return
+        }
+        if (testResults[server.id]?.passed != true) {
+            VpnStatus.update("Этот сервер ещё не прошёл проверку. Сначала нажми «Проверить серверы».", false)
+            return
+        }
+        if (isTestingServers) {
+            VpnStatus.update("Дождись завершения проверки серверов", false)
+            return
+        }
+        val permissionIntent = VpnService.prepare(this)
+        if (permissionIntent != null) {
+            pendingConfig = server.raw
+            vpnPermissionLauncher.launch(permissionIntent)
+        } else {
+            permissionGranted = true
+            startVpn(server.raw)
+        }
+    }
+
     private fun runAutoSelection() = runServerCheck(autoConnect = true)
 
     private fun runServerCheck(autoConnect: Boolean) {
@@ -634,6 +671,7 @@ private fun OnPulseApp(
     onDeleteUnavailable: () -> Unit,
     onRunSpeedTest: () -> Unit,
     onRunServerCheck: () -> Unit,
+    onConnectSelected: () -> Unit,
     onCopyCrashReport: () -> Unit,
     onVpnAction: () -> Unit
 ) {
@@ -691,7 +729,7 @@ private fun OnPulseApp(
                 Spacer(Modifier.height(22.dp))
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (selectedTab == 1) {
-                        ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, onRunServerCheck, Modifier.fillMaxSize())
+                        ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
                     } else {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             when (selectedTab) {
@@ -903,6 +941,7 @@ private fun ServersPanel(
     onRefreshSubscriptions: () -> Unit,
     onDeleteUnavailable: () -> Unit,
     onRunServerCheck: () -> Unit,
+    onConnectSelected: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var subscriptionUrl by remember { mutableStateOf("") }
@@ -918,8 +957,22 @@ private fun ServersPanel(
             Text("СОХРАНЕНО: ${servers.size} · ЖИВЫХ: ${testResults.values.count { it.passed }}", color = theme.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
         }
         item(key = "server_check") {
-            Button(onClick = onRunServerCheck, enabled = servers.isNotEmpty(), modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
-                Text("ПРОВЕРИТЬ СЕРВЕРЫ", color = Color.White)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onRunServerCheck, enabled = servers.isNotEmpty() && !isLoadingSubscription, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
+                    Text("ПРОВЕРИТЬ СЕРВЕРЫ", color = Color.White)
+                }
+                val selectedIsLive = servers.firstOrNull { it.id == selectedServerId }?.let { testResults[it.id]?.passed } == true
+                Button(
+                    onClick = onConnectSelected,
+                    enabled = selectedIsLive,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF273039), contentColor = Color.White)
+                ) {
+                    Text("ПУСК · ВЫБРАННЫЙ СЕРВЕР")
+                }
+                if (!selectedIsLive) {
+                    Text("Выбери сервер, который прошёл проверку, чтобы запустить его вручную.", color = theme.muted, fontSize = 11.sp)
+                }
             }
         }
         item(key = "subscription_controls") {
