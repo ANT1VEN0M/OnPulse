@@ -620,7 +620,6 @@ private fun OnPulseApp(
     servers: List<ServerConfig>,
     selectedServerId: String?,
     onServerSelected: (String) -> Unit,
-    onRunServerCheck: () -> Unit,
     testResults: Map<String, ServerTestResult>,
     subscriptionCount: Int,
     isLoadingSubscription: Boolean,
