@@ -23,7 +23,6 @@ object SubscriptionRefreshScheduler {
             manager.cancelUniqueWork(WORK_NAME)
             return
         }
-        if (replaceExisting) manager.cancelUniqueWork(WORK_NAME)
         val interval = hours.coerceIn(6, 24)
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -32,7 +31,8 @@ object SubscriptionRefreshScheduler {
         val request = PeriodicWorkRequestBuilder<SubscriptionRefreshWorker>(
             interval.toLong(), TimeUnit.HOURS
         ).setConstraints(constraints).build()
-        manager.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+        val policy = if (replaceExisting) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP
+        manager.enqueueUniquePeriodicWork(WORK_NAME, policy, request)
     }
 }
 
