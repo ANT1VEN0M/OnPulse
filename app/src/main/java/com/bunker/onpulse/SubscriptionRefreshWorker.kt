@@ -65,6 +65,10 @@ class SubscriptionRefreshWorker(
             val json = JSONObject(prefs.getString("subscription_name_overrides", "{}") ?: "{}")
             json.keys().asSequence().associateWith { json.optString(it) }.filterValues { it.isNotBlank() }
         }.getOrDefault(emptyMap())
+        val serverNameOverrides = runCatching {
+            val json = JSONObject(prefs.getString("server_name_overrides", "{}") ?: "{}")
+            json.keys().asSequence().associateWith { json.optString(it) }.filterValues { it.isNotBlank() }
+        }.getOrDefault(emptyMap())
 
         val refreshedByUrl = linkedMapOf<String, List<ServerConfig>>()
         val timestamps = runCatching {
@@ -107,7 +111,13 @@ class SubscriptionRefreshWorker(
                     else runCatching { URL(url).host }.getOrDefault("Подписка")
                 val parsed = ServerConfigParser.parse(body)
                 if (parsed.isNotEmpty()) {
-                    refreshedByUrl[url] = parsed.map { it.copy(subscriptionId = url, subscriptionName = name) }
+                    refreshedByUrl[url] = parsed.map {
+                        it.copy(
+                            subscriptionId = url,
+                            subscriptionName = name,
+                            name = serverNameOverrides[it.id] ?: it.name
+                        )
+                    }
                     timestamps[url] = System.currentTimeMillis()
                 }
             } catch (_: Throwable) {
