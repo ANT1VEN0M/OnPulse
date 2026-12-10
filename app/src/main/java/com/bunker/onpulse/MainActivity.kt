@@ -1283,6 +1283,7 @@ private fun ServersPanel(
     var subscriptionUrl by remember { mutableStateOf("") }
     var subscriptionName by remember { mutableStateOf("") }
     var pendingSubscriptionRemoval by remember { mutableStateOf<String?>(null) }
+    var subscriptionsExpanded by remember { mutableStateOf(false) }
     var serverSearch by remember { mutableStateOf("") }
     var serverFilter by remember { mutableStateOf("Все") }
     val visibleServers = servers.filter { server ->
@@ -1373,9 +1374,20 @@ private fun ServersPanel(
                     .border(1.dp, theme.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
                     .padding(14.dp)
             ) {
-                Text("ПОДПИСКИ · $subscriptionCount", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
-                Spacer(Modifier.height(8.dp))
-                Text("УПРАВЛЕНИЕ ИСТОЧНИКАМИ", color = theme.muted, fontSize = 9.sp, letterSpacing = 1.sp)
+                Row(
+                    Modifier.fillMaxWidth().clickable { subscriptionsExpanded = !subscriptionsExpanded },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("ПОДПИСКИ · $subscriptionCount", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
+                        Text(
+                            if (subscriptionsExpanded) "Свернуть управление" else "Управление источниками",
+                            color = theme.muted, fontSize = 9.sp
+                        )
+                    }
+                    Text(if (subscriptionsExpanded) "−" else "+", color = theme.accent, fontSize = 22.sp)
+                }
+                if (subscriptionsExpanded) {
                 Spacer(Modifier.height(6.dp))
                 if (subscriptionUrls.isEmpty()) {
                     Text("Подписок пока нет.", color = theme.muted, fontSize = 11.sp)
@@ -1438,6 +1450,7 @@ private fun ServersPanel(
                             Text("ОБНОВИТЬ")
                         }
                     }
+                }
                 }
             }
         }
