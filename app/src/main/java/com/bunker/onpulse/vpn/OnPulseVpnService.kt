@@ -90,7 +90,7 @@ class OnPulseVpnService : VpnService() {
                     }
                 }
                 VpnStatus.update("Подготовка защищённого туннеля…", false)
-                val descriptor = Builder()
+                val builder = Builder()
                     .setSession("OnPulse")
                     .setMtu(1500)
                     .addAddress("10.111.0.1", 30)
@@ -99,7 +99,16 @@ class OnPulseVpnService : VpnService() {
                     .addRoute("::", 0)
                     .addDnsServer("1.1.1.1")
                     .addDnsServer("2606:4700:4700::1111")
-                    .establish() ?: error("Android не создал VPN-интерфейс")
+                val splitPrefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
+                val splitMode = splitPrefs.getString("split_tunnel_mode", "all") ?: "all"
+                val splitPackages = splitPrefs.getStringSet("split_tunnel_packages", emptySet())?.filter { it.isNotBlank() }.orEmpty()
+                require(splitMode in setOf("all", "selected", "excluded")) { "Неизвестный режим маршрутизации: $splitMode" }
+                if (splitMode == "selected") require(splitPackages.isNotEmpty()) { "Выбери приложения для режима «Только выбранные»." }
+                if (splitMode != "all") splitPackages.forEach { packageName ->
+                    if (splitMode == "selected") builder.addAllowedApplication(packageName)
+                    else builder.addDisallowedApplication(packageName)
+                }
+                val descriptor = builder.establish() ?: error("Android не создал VPN-интерфейс")
                 tun = descriptor
                 markStage("TUN создан, fd=${descriptor.fd}")
 
