@@ -324,7 +324,7 @@ class MainActivity : ComponentActivity() {
                 onDeleteUnavailable = ::deleteUnavailable,
                 onRunSpeedTest = ::runSpeedTest,
                 onVpnAction = { if (connected) stopVpn() else requestVpnPermission() },
-                onRunServerCheck = ::runServerCheck
+                onRunServerCheck = { runServerCheck(autoConnect = false) }
             )
         }
     }
