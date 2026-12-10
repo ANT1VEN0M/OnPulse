@@ -1874,7 +1874,7 @@ private fun ServersPanel(
                         DepthIcon(if (groupId == "__local__") "server" else "globe", theme.accent, Modifier.size(38.dp))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(groupServers.firstOrNull()?.subscriptionName ?: "Локальные конфигурации", color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(subscriptionNameOverrides[groupId] ?: groupServers.firstOrNull()?.subscriptionName ?: "Локальные конфигурации", color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Text("${groupServers.size} серверов · ${groupServers.count { testResults[it.id]?.passed == true }} активных", color = theme.muted, fontSize = 10.sp)
                         }
                         Text(if (groupId in expandedGroups) "⌃" else "⌄", color = theme.accent, fontSize = 20.sp)
