@@ -149,9 +149,16 @@ private fun downloadVerifiedApk(context: Context, release: OnPulseRelease): File
                     output.fd.sync()
                 }
             }
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest(partial.readBytes())
-                .joinToString("") { "%02x".format(it) }
+            val digestEngine = MessageDigest.getInstance("SHA-256")
+            partial.inputStream().buffered().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digestEngine.update(buffer, 0, count)
+                }
+            }
+            val digest = digestEngine.digest().joinToString("") { "%02x".format(it) }
             require(digest == release.sha256) { "Контрольная сумма APK не совпала. Установка отменена." }
             val archive = context.packageManager.getPackageArchiveInfo(partial.absolutePath, 0)
                 ?: error("Файл не является Android-приложением")
