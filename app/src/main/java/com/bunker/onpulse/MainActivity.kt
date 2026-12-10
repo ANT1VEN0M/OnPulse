@@ -420,7 +420,7 @@ class MainActivity : ComponentActivity() {
         disabledSubscriptionUrls = prefs.getStringSet("disabled_subscription_urls", emptySet())?.toSet().orEmpty()
         prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet())
             .putBoolean("subscriptions_initialized", true).apply()
-        SubscriptionRefreshScheduler.configure(this, prefs.getInt("subscription_refresh_hours", 24))
+        SubscriptionRefreshScheduler.configure(this, prefs.getInt("subscription_refresh_hours", 0))
         setContent {
             val runtimeMessage by VpnStatus.message.collectAsState()
             val connected by VpnStatus.connected.collectAsState()
@@ -1580,7 +1580,7 @@ private fun ServersPanel(
     var subscriptionRenameDraft by remember { mutableStateOf("") }
     var pendingServerRemoval by remember { mutableStateOf<ServerConfig?>(null) }
     var subscriptionsExpanded by remember { mutableStateOf(false) }
-    var autoRefreshHours by remember { mutableIntStateOf(context.getSharedPreferences("onpulse_ui", android.content.Context.MODE_PRIVATE).getInt("subscription_refresh_hours", 24)) }
+    var autoRefreshHours by remember { mutableIntStateOf(context.getSharedPreferences("onpulse_ui", android.content.Context.MODE_PRIVATE).getInt("subscription_refresh_hours", 0)) }
     var serverSearch by remember { mutableStateOf("") }
     var serverFilter by remember { mutableStateOf("Все") }
     val visibleServers = servers.filter { server ->
