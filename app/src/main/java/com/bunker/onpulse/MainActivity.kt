@@ -1572,6 +1572,8 @@ private fun ServersPanel(
     var subscriptionUrl by remember { mutableStateOf("") }
     var subscriptionName by remember { mutableStateOf("") }
     var pendingSubscriptionRemoval by remember { mutableStateOf<String?>(null) }
+    var pendingSubscriptionRename by remember { mutableStateOf<String?>(null) }
+    var subscriptionRenameDraft by remember { mutableStateOf("") }
     var pendingServerRemoval by remember { mutableStateOf<ServerConfig?>(null) }
     var subscriptionsExpanded by remember { mutableStateOf(false) }
     var serverSearch by remember { mutableStateOf("") }
@@ -1605,6 +1607,36 @@ private fun ServersPanel(
             },
             dismissButton = {
                 TextButton(onClick = { pendingServerRemoval = null }) {
+                    Text(localizedText("ОТМЕНА"), color = theme.muted)
+                }
+            },
+            containerColor = theme.surface,
+            titleContentColor = theme.text,
+            textContentColor = theme.muted
+        )
+    }
+    pendingSubscriptionRename?.let { url ->
+        AlertDialog(
+            onDismissRequest = { pendingSubscriptionRename = null },
+            title = { Text(localizedText("Переименовать подписку")) },
+            text = {
+                OutlinedTextField(
+                    value = subscriptionRenameDraft,
+                    onValueChange = { subscriptionRenameDraft = it.take(48) },
+                    singleLine = true,
+                    label = { Text(localizedText("Название")) }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRenameSubscription(url, subscriptionRenameDraft)
+                    pendingSubscriptionRename = null
+                }, enabled = subscriptionRenameDraft.isNotBlank()) {
+                    Text(localizedText("СОХРАНИТЬ"), color = theme.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSubscriptionRename = null }) {
                     Text(localizedText("ОТМЕНА"), color = theme.muted)
                 }
             },
@@ -1705,7 +1737,8 @@ private fun ServersPanel(
                     Text(localizedText("Подписок пока нет."), color = theme.muted, fontSize = 11.sp)
                 }
                 subscriptionUrls.forEach { url ->
-                    val displayName = servers.firstOrNull { it.subscriptionId == url }?.subscriptionName
+                    val displayName = subscriptionNameOverrides[url]
+                        ?: servers.firstOrNull { it.subscriptionId == url }?.subscriptionName
                         ?: if (url == BUNKER_MIX_URL) "🔀 Бункер MIX" else runCatching { URL(url).host }.getOrDefault("Подписка")
                     val disabled = url in disabledSubscriptionUrls
                     Row(
@@ -1724,6 +1757,14 @@ private fun ServersPanel(
                                 color = theme.muted, fontSize = 8.sp, maxLines = 1
                             )
                         }
+                        TextButton(
+                            onClick = {
+                                subscriptionRenameDraft = displayName
+                                pendingSubscriptionRename = url
+                            },
+                            enabled = !isLoadingSubscription,
+                            contentPadding = PaddingValues(horizontal = 4.dp)
+                        ) { Text("✎", color = theme.accent, fontSize = 12.sp) }
                         TextButton(onClick = { onRefreshSubscription(url) }, enabled = !isLoadingSubscription, contentPadding = PaddingValues(horizontal = 5.dp)) {
                             Text(localizedText("ОБН."), color = theme.accent, fontSize = 9.sp)
                         }
