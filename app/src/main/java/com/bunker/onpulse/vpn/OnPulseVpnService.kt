@@ -9,6 +9,8 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
+import java.net.HttpURLConnection
+import java.net.URL
 import androidx.core.app.NotificationCompat
 
 class OnPulseVpnService : VpnService() {
@@ -66,6 +68,8 @@ class OnPulseVpnService : VpnService() {
                 XrayEngine.validate(config)
                 XrayEngine.createSocketController(this)
                 XrayEngine.start(config)
+                verifyTunnelConnectivity()
+                check(XrayEngine.isRunning()) { "Xray остановился сразу после запуска" }
 
                 engineStarted = true
                 VpnStatus.update("Защищённое соединение активно", true)
@@ -80,6 +84,22 @@ class OnPulseVpnService : VpnService() {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
+        }
+    }
+
+    private fun verifyTunnelConnectivity() {
+        val connection = (URL("https://web.telegram.org/").openConnection() as HttpURLConnection)
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 8000
+            connection.readTimeout = 8000
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("User-Agent", "OnPulse-Android/1.0")
+            val code = connection.responseCode
+            check(code in 200..399) { "VPN-туннель поднялся, но проверка трафика вернула HTTP $code" }
+            Log.i("OnPulse-VPN", "Tunnel traffic verified: HTTP $code")
+        } finally {
+            connection.disconnect()
         }
     }
 
