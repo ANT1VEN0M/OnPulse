@@ -2082,10 +2082,35 @@ private fun ThemePanel(
     onCustomAccentHexChange: (String) -> Unit,
     hasWallpaper: Boolean,
     onPickWallpaper: () -> Unit,
-    onResetWallpaper: () -> Unit
+    onResetWallpaper: () -> Unit,
+    languageCode: String,
+    onLanguageChange: (String) -> Unit
 ) {
+    var languageExpanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
-        Text("ОФОРМЛЕНИЕ", color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
+        Text(localizedText("ЯЗЫК ПРИЛОЖЕНИЯ"), color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
+        Spacer(Modifier.height(8.dp))
+        Box {
+            OutlinedButton(onClick = { languageExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(onPulseLanguageName(languageCode), color = theme.text)
+            }
+            DropdownMenu(expanded = languageExpanded, onDismissRequest = { languageExpanded = false }) {
+                listOf(
+                    "system" to localizedText("Системный язык"),
+                    "ru" to "Русский",
+                    "en" to "English",
+                    "de" to "Deutsch",
+                    "tr" to "Türkçe"
+                ).forEach { (code, label) ->
+                    DropdownMenuItem(
+                        text = { Text(label) },
+                        onClick = { onLanguageChange(code); languageExpanded = false }
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Text(localizedText("ОФОРМЛЕНИЕ"), color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(8.dp))
         Text("Выбери цвет интерфейса", color = theme.muted, fontSize = 13.sp)
         Spacer(Modifier.height(20.dp))
