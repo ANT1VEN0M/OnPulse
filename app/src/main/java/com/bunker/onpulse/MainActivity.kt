@@ -56,6 +56,12 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -1021,16 +1027,76 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             }
         }
         Spacer(Modifier.height(18.dp))
+        val checking = message.startsWith("Проверка")
+        val starting = message.contains("Подключение…") || message.contains("Запуск")
+        val busy = checking || starting
+        val connectionColor by animateColorAsState(
+            targetValue = when {
+                connected -> Color(0xFF35D07F)
+                busy -> Color(0xFFFFB84D)
+                else -> theme.accent
+            },
+            animationSpec = tween(650, easing = FastOutSlowInEasing),
+            label = "connection-state-color"
+        )
+        val pulseTransition = rememberInfiniteTransition(label = "connection-pulse")
+        val pulse by pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = if (connected) 1900 else 1050, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "connection-pulse-progress"
+        )
+        val buttonScale by animateFloatAsState(
+            targetValue = if (busy) 0.975f + pulse * 0.025f else if (connected) 1f + pulse * 0.012f else 1f,
+            animationSpec = tween(450),
+            label = "connection-button-scale"
+        )
         Box(
-            Modifier.size(210.dp).clip(CircleShape)
-                .clickable(enabled = !message.startsWith("Проверка") && !message.contains("Подключение…")) { onVpnAction() }
-                .background(Brush.radialGradient(listOf(theme.accentSoft, theme.surface, theme.background)))
-                .border(2.dp, theme.accent.copy(alpha = 0.85f), CircleShape),
+            Modifier.size(210.dp)
+                .graphicsLayer { scaleX = buttonScale; scaleY = buttonScale }
+                .shadow(if (connected) 30.dp else 16.dp, CircleShape, ambientColor = connectionColor.copy(alpha = 0.32f), spotColor = connectionColor.copy(alpha = 0.42f))
+                .clip(CircleShape)
+                .clickable(enabled = !busy) { onVpnAction() }
+                .background(Brush.radialGradient(listOf(connectionColor.copy(alpha = 0.30f + pulse * 0.10f), theme.surface, theme.background)))
+                .border(2.dp, connectionColor.copy(alpha = 0.72f + pulse * 0.25f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawCircle(
+                    color = connectionColor.copy(alpha = 0.12f + pulse * 0.18f),
+                    radius = size.minDimension * (0.39f + pulse * 0.055f),
+                    style = Stroke(width = 2.dp.toPx())
+                )
+                drawCircle(
+                    color = connectionColor.copy(alpha = 0.08f + pulse * 0.12f),
+                    radius = size.minDimension * (0.47f - pulse * 0.025f),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                PowerGlyph(theme.accent, Modifier.size(76.dp))
-                Text(if (connected) "ПОДКЛЮЧЕНО" else if (message.startsWith("Проверка")) "ПРОВЕРКА" else if (message.contains("Подключение…")) "ЗАПУСК" else "НЕ ПОДКЛЮЧЕНО", color = theme.text, fontSize = 13.sp, letterSpacing = 1.sp)
+                PowerGlyph(connectionColor, Modifier.size(76.dp))
+                AnimatedContent(
+                    targetState = when {
+                        connected -> "ПОДКЛЮЧЕНО"
+                        checking -> "ПРОВЕРКА"
+                        starting -> "ЗАПУСК"
+                        else -> "НЕ ПОДКЛЮЧЕНО"
+                    },
+                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                    label = "connection-status-label"
+                ) { label ->
+                    Text(label, color = connectionColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp)
+                }
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    when { connected -> "ЗАЩИТА АКТИВНА"; checking -> "ПОИСК СТАБИЛЬНОГО СЕРВЕРА"; starting -> "УСТАНАВЛИВАЕМ ТУННЕЛЬ"; else -> "НАЖМИ ДЛЯ ПОДКЛЮЧЕНИЯ" },
+                    color = theme.muted,
+                    fontSize = 8.sp,
+                    letterSpacing = 0.9.sp
+                )
             }
         }
         Spacer(Modifier.height(12.dp))
