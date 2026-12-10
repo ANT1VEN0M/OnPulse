@@ -206,18 +206,27 @@ object ServerTester {
                         val server = servers[endpoint.serverIndex]
                         val times = checks.mapNotNull { it.elapsedMs }
                         val failures = checks.filter { it.failure != null }
-                        val passed = failures.isEmpty() && times.size == targets.size
+                        val serviceResults = targets.associate { target ->
+                            target.name to checks.any { it.service == target.name && it.failure == null }
+                        }
+                        // A single blocked destination must not label an otherwise
+                        // reachable tunnel as dead. Keep each service result visible;
+                        // the server is usable when at least one configured probe works.
+                        val passed = times.isNotEmpty()
+                        val successfulChecks = times.size
+                        val detail = when {
+                            successfulChecks == targets.size -> "Все сервисы доступны"
+                            successfulChecks > 0 -> "Частично доступен: ${successfulChecks}/${targets.size} проверок"
+                            else -> failures.joinToString("; ") { it.failure.orEmpty() }
+                                .ifBlank { "Нет успешных ответов" }
+                        }
                         results.add(
                             ServerTestResult(
                                 server = server,
                                 passed = passed,
-                                averageMs = if (times.size == targets.size) times.average().toLong() else Long.MAX_VALUE,
-                                detail = if (passed) "Все сервисы доступны"
-                                    else failures.joinToString("; ") { it.failure.orEmpty() }
-                                        .ifBlank { "Не все сервисы ответили" },
-                                serviceResults = targets.associate { target ->
-                                    target.name to checks.any { it.service == target.name && it.failure == null }
-                                }
+                                averageMs = if (times.isNotEmpty()) times.average().toLong() else Long.MAX_VALUE,
+                                detail = detail,
+                                serviceResults = serviceResults
                             )
                         )
                         completedServers++
