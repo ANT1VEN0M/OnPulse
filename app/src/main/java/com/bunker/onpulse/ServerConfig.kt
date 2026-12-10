@@ -67,6 +67,7 @@ object ServerConfigParser {
         }
         var host = uri.host.orEmpty()
         var port = uri.port
+        if ((scheme == "hysteria2" || scheme == "hy2") && port < 1) port = 443
         if (scheme == "ss" && (host.isBlank() || port < 1)) {
             val decoded = decodeBase64(uri.encodedSchemeSpecificPart.substringBefore('#'))
             val legacy = decoded?.substringAfterLast('@')
