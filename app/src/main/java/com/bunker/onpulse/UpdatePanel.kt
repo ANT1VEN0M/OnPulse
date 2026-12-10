@@ -134,7 +134,7 @@ private fun downloadVerifiedApk(context: Context, release: OnPulseRelease): File
             connection.setRequestProperty("User-Agent", "OnPulse-Android-Updater")
             if (connection.responseCode !in 200..299) error("Загрузка: HTTP ${connection.responseCode}")
             val length = connection.contentLengthLong
-            require(length in 1..(120L * 1024L * 1024L)) { "Некорректный размер APK" }
+            require(length == -1L || length in 1..(120L * 1024L * 1024L)) { "Некорректный размер APK" }
             connection.inputStream.use { input ->
                 FileOutputStream(partial).use { output ->
                     val buffer = ByteArray(64 * 1024)
@@ -202,10 +202,9 @@ private fun launchApkInstaller(context: Context, apk: File) {
 fun UpdatePanel(theme: PulseTheme) {
     val context = LocalContext.current
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Checking) }
-    var checking by remember { mutableStateOf(false) }
+    var checkRequest by remember { mutableIntStateOf(0) }
 
     suspend fun checkUpdate() {
-        checking = true
         state = UpdateState.Checking
         state = try {
             val release = withContext(Dispatchers.IO) { fetchReleaseManifest() }
@@ -214,10 +213,9 @@ fun UpdatePanel(theme: PulseTheme) {
         } catch (e: Exception) {
             UpdateState.Failed(e.message ?: "Не удалось проверить обновления")
         }
-        checking = false
     }
 
-    LaunchedEffect(Unit) { checkUpdate() }
+    LaunchedEffect(checkRequest) { checkUpdate() }
 
     Card(
         modifier = Modifier.fillMaxWidth().padding(top = 22.dp),
@@ -274,12 +272,9 @@ fun UpdatePanel(theme: PulseTheme) {
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = { if (!checking) { checking = true; state = UpdateState.Checking } }) {
+                OutlinedButton(onClick = { state = UpdateState.Checking; checkRequest++ }) {
                     Text("ПРОВЕРИТЬ ЕЩЁ РАЗ", color = theme.text)
                 }
-            }
-            if (checking) {
-                LaunchedEffect(checking) { checkUpdate() }
             }
         }
     }
