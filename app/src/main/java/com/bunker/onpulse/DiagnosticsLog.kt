@@ -55,9 +55,11 @@ internal object DiagnosticsLog {
     }
 
     fun export(context: Context, previousCrash: String = "", filteredLogcat: String = ""): String {
+        // Export only the latest useful slice; the on-device journal remains
+        // bounded separately for troubleshooting without producing huge reports.
         val own = synchronized(lock) {
-            runCatching { File(context.applicationContext.filesDir, FILE_NAME).readLines(Charsets.UTF_8).takeLast(MAX_LINES).joinToString("\n") }
-                .getOrDefault(memory.joinToString("\n"))
+            runCatching { File(context.applicationContext.filesDir, FILE_NAME).readLines(Charsets.UTF_8).takeLast(220).joinToString("\n") }
+                .getOrDefault(memory.takeLast(220).joinToString("\n"))
         }
         return buildString {
             append("=== ONPULSE DIAGNOSTICS ===\n")
