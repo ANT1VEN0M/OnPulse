@@ -315,6 +315,7 @@ class MainActivity : ComponentActivity() {
     private var customAccentHex by mutableStateOf("#E0444E")
     private var wallpaperUri by mutableStateOf<Uri?>(null)
     private var subscriptionUrls by mutableStateOf<List<String>>(emptyList())
+    private var subscriptionUpdatedAt by mutableStateOf<Map<String, Long>>(emptyMap())
     private var disabledSubscriptionUrls by mutableStateOf<Set<String>>(emptySet())
     private var isLoadingSubscription by mutableStateOf(false)
     private var speedTestRunning by mutableStateOf(false)
@@ -405,6 +406,10 @@ class MainActivity : ComponentActivity() {
         val subscriptionsInitialized = prefs.getBoolean("subscriptions_initialized", false)
         // Seed Bunker MIX only on first launch; removed subscriptions stay removed.
         subscriptionUrls = if (subscriptionsInitialized) savedSubscriptionUrls else (savedSubscriptionUrls + BUNKER_MIX_URL).distinct()
+        subscriptionUpdatedAt = runCatching {
+            val json = org.json.JSONObject(prefs.getString("subscription_updated_at", "{}") ?: "{}")
+            json.keys().asSequence().associateWith { key -> json.optLong(key, 0L) }.filterValues { it > 0L }
+        }.getOrDefault(emptyMap())
         disabledSubscriptionUrls = prefs.getStringSet("disabled_subscription_urls", emptySet())?.toSet().orEmpty()
         prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet())
             .putBoolean("subscriptions_initialized", true).apply()
@@ -464,6 +469,7 @@ class MainActivity : ComponentActivity() {
                 },
                 subscriptionCount = subscriptionUrls.size,
                 subscriptionUrls = subscriptionUrls,
+                subscriptionUpdatedAt = subscriptionUpdatedAt,
                 disabledSubscriptionUrls = disabledSubscriptionUrls,
                 isLoadingSubscription = isLoadingSubscription,
                 speedTestRunning = speedTestRunning,
@@ -479,7 +485,8 @@ class MainActivity : ComponentActivity() {
                 importMessage = importMessage,
                 onImport = ::pickConfigFile,
                 onAddSubscription = ::addSubscription,
-                onRefreshSubscriptions = ::refreshSubscriptions,
+                onRefreshSubscriptions = { refreshSubscriptions() },
+                onRefreshSubscription = ::refreshSingleSubscription,
                 onToggleSubscription = ::toggleSubscription,
                 onRemoveSubscription = ::removeSubscription,
                 onDeleteUnavailable = ::deleteUnavailable,
@@ -642,6 +649,14 @@ class MainActivity : ComponentActivity() {
         throw IllegalStateException("Не удалось загрузить подписку после 2 попыток: ${lastError?.message ?: "ошибка сети"}", lastError)
     }
 
+    private fun saveSubscriptionUpdatedAt() {
+        val json = org.json.JSONObject()
+        subscriptionUpdatedAt.forEach { (url, timestamp) -> json.put(url, timestamp) }
+        getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putString("subscription_updated_at", json.toString()).apply()
+    }
+
+    private fun refreshSingleSubscription(url: String) = refreshSubscriptions(url)
+
     private fun addSubscription(rawUrl: String, rawName: String) {
         val url = rawUrl.trim()
         if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) {
@@ -664,6 +679,8 @@ class MainActivity : ComponentActivity() {
                         val before = importedServers.size
                         saveServers((importedServers + parsed).distinctBy { it.raw })
                         subscriptionUrls = (subscriptionUrls + url).distinct()
+                        subscriptionUpdatedAt = subscriptionUpdatedAt + (url to System.currentTimeMillis())
+                        saveSubscriptionUpdatedAt()
                         disabledSubscriptionUrls = disabledSubscriptionUrls - url
                         getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
                             .putStringSet("subscription_urls", subscriptionUrls.toSet())
@@ -696,6 +713,8 @@ class MainActivity : ComponentActivity() {
         }
         subscriptionUrls = subscriptionUrls.filterNot { it == url }
         disabledSubscriptionUrls = disabledSubscriptionUrls - url
+        subscriptionUpdatedAt = subscriptionUpdatedAt - url
+        saveSubscriptionUpdatedAt()
         getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
             .putStringSet("subscription_urls", subscriptionUrls.toSet())
             .putStringSet("disabled_subscription_urls", disabledSubscriptionUrls).apply()
@@ -714,8 +733,8 @@ class MainActivity : ComponentActivity() {
         importMessage = "Подписка удалена вместе с её серверами."
     }
 
-    private fun refreshSubscriptions() {
-        val urls = subscriptionUrls.filterNot { it in disabledSubscriptionUrls }
+    private fun refreshSubscriptions(onlyUrl: String? = null) {
+        val urls = if (onlyUrl != null) listOf(onlyUrl) else subscriptionUrls.filterNot { it in disabledSubscriptionUrls }
         if (urls.isEmpty() || isLoadingSubscription) return
         isLoadingSubscription = true
         Thread {
@@ -742,6 +761,8 @@ class MainActivity : ComponentActivity() {
                 val refreshed = refreshedByUrl.values.flatten()
                 // Prefer freshly parsed subscription metadata when the same raw node exists twice.
                 saveServers((refreshed + kept).distinctBy { it.raw })
+                subscriptionUpdatedAt = subscriptionUpdatedAt + refreshedByUrl.keys.associateWith { System.currentTimeMillis() }
+                saveSubscriptionUpdatedAt()
                 importMessage = "Подписок обновлено: ${refreshedByUrl.size}. Серверов: ${importedServers.size}." +
                     if (errors.isNotEmpty()) " Ошибки: ${errors.joinToString()}" else ""
                 isLoadingSubscription = false
@@ -979,6 +1000,7 @@ private fun OnPulseApp(
     onProbeUrlChange: (String) -> Unit,
     subscriptionCount: Int,
     subscriptionUrls: List<String>,
+    subscriptionUpdatedAt: Map<String, Long>,
     disabledSubscriptionUrls: Set<String>,
     isLoadingSubscription: Boolean,
     speedTestRunning: Boolean,
@@ -989,6 +1011,7 @@ private fun OnPulseApp(
     onImport: () -> Unit,
     onAddSubscription: (String, String) -> Unit,
     onRefreshSubscriptions: () -> Unit,
+    onRefreshSubscription: (String) -> Unit,
     onToggleSubscription: (String) -> Unit,
     onRemoveSubscription: (String) -> Unit,
     onDeleteUnavailable: () -> Unit,
@@ -1095,7 +1118,7 @@ private fun OnPulseApp(
                         label = "onpulse-screen-transition"
                     ) { tab ->
                         if (tab == 1) {
-                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, subscriptionUrls, disabledSubscriptionUrls, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onToggleSubscription, onRemoveSubscription, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
+                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, subscriptionUrls, subscriptionUpdatedAt, disabledSubscriptionUrls, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onRefreshSubscription, onToggleSubscription, onRemoveSubscription, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
                         } else {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 when (tab) {
@@ -1384,12 +1407,14 @@ private fun ServersPanel(
     serviceTargets: List<ServiceCheckTarget>,
     subscriptionCount: Int,
     subscriptionUrls: List<String>,
+    subscriptionUpdatedAt: Map<String, Long>,
     disabledSubscriptionUrls: Set<String>,
     isLoadingSubscription: Boolean,
     importMessage: String?,
     onImport: () -> Unit,
     onAddSubscription: (String, String) -> Unit,
     onRefreshSubscriptions: () -> Unit,
+    onRefreshSubscription: (String) -> Unit,
     onToggleSubscription: (String) -> Unit,
     onRemoveSubscription: (String) -> Unit,
     onDeleteUnavailable: () -> Unit,
@@ -1397,6 +1422,7 @@ private fun ServersPanel(
     onConnectSelected: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var subscriptionUrl by remember { mutableStateOf("") }
     var subscriptionName by remember { mutableStateOf("") }
     var pendingSubscriptionRemoval by remember { mutableStateOf<String?>(null) }
@@ -1526,6 +1552,22 @@ private fun ServersPanel(
                             Text(displayName, color = theme.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             Text(if (disabled) "ОТКЛЮЧЕНА · не участвует в авто-выборе" else "АКТИВНА · ${servers.count { it.subscriptionId == url }} серверов",
                                 color = if (disabled) theme.muted else Color(0xFF3FA879), fontSize = 8.sp, maxLines = 2)
+                            Text(
+                                subscriptionUpdatedAt[url]?.let { "Обновлено: ${android.text.format.DateFormat.format("dd.MM HH:mm", it)}" } ?: "Ещё не обновлялась",
+                                color = theme.muted, fontSize = 8.sp, maxLines = 1
+                            )
+                        }
+                        TextButton(onClick = { onRefreshSubscription(url) }, enabled = !isLoadingSubscription, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                            Text("ОБН.", color = theme.accent, fontSize = 9.sp)
+                        }
+                        TextButton(onClick = {
+                            val share = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, url)
+                            }
+                            context.startActivity(Intent.createChooser(share, "Поделиться подпиской"))
+                        }, enabled = true, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                            Text("↗", color = theme.accent, fontSize = 12.sp)
                         }
                         TextButton(onClick = { onToggleSubscription(url) }, enabled = !isLoadingSubscription, contentPadding = PaddingValues(horizontal = 5.dp)) {
                             Text(if (disabled) "ВКЛ" else "ВЫКЛ", color = theme.accent, fontSize = 9.sp)
