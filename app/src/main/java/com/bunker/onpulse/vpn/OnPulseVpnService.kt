@@ -63,15 +63,23 @@ class OnPulseVpnService : VpnService() {
                     .addDnsServer("2606:4700:4700::1111")
                     .establish() ?: error("Android не создал VPN-интерфейс")
                 tun = descriptor
+                markStage("TUN создан, fd=${descriptor.fd}")
 
                 val config = XrayEngine.buildTunConfig(raw, descriptor.fd)
+                markStage("Конфигурация TUN собрана")
                 XrayEngine.validate(config)
+                markStage("Конфигурация прошла testXray")
                 XrayEngine.createSocketController(this)
+                markStage("Socket controller зарегистрирован")
+                markStage("Вызов runXray")
                 XrayEngine.start(config)
+                markStage("runXray вернулся, Xray running=true")
                 verifyTunnelConnectivity()
+                markStage("Трафик через VPN подтверждён")
                 check(XrayEngine.isRunning()) { "Xray остановился сразу после запуска" }
 
                 engineStarted = true
+                markStage("Сервис отметил подключение")
                 VpnStatus.update("Защищённое соединение активно", true)
                 updateNotification("OnPulse подключён")
             } catch (error: Throwable) {
@@ -85,6 +93,14 @@ class OnPulseVpnService : VpnService() {
                 stopSelf()
             }
         }
+    }
+
+    private fun markStage(stage: String) {
+        getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE).edit()
+            .putString("last_stage", stage)
+            .putLong("last_stage_time", System.currentTimeMillis())
+            .commit()
+        Log.i("OnPulse-VPN", "STAGE: $stage")
     }
 
     private fun verifyTunnelConnectivity() {
