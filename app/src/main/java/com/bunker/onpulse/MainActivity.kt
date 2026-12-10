@@ -1961,7 +1961,7 @@ private fun ThemePanel(
             }
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            listOf("#E0444E", "#FF7A3D", "#F2C94C", "#65C98A", "#36C9C0", "#55A9FF", "#8B7CFF", "#F06BCB", "#F4F4F5").forEach { hex ->
+            listOf("#E0444E", "#FF7A3D", "#F2C94C", "#65C98A", "#36C9C0", "#55A9FF", "#78A6A1", "#F06BCB", "#F4F4F5").forEach { hex ->
                 Box(
                     Modifier.weight(1f).aspectRatio(1f).clip(CircleShape)
                         .background(colorFromHex(hex, theme.accent))
