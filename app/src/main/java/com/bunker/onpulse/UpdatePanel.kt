@@ -203,6 +203,7 @@ fun UpdatePanel(theme: PulseTheme) {
     val context = LocalContext.current
     var state by remember { mutableStateOf<UpdateState>(UpdateState.Checking) }
     var checkRequest by remember { mutableIntStateOf(0) }
+    val downloadingLabel = localizedText("Загружаю APK…")
 
     suspend fun checkUpdate() {
         state = UpdateState.Checking
@@ -242,7 +243,7 @@ fun UpdatePanel(theme: PulseTheme) {
                     Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = {
-                            state = UpdateState.Downloading(current.release, localizedText("Загружаю APK…"))
+                            state = UpdateState.Downloading(current.release, downloadingLabel)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = theme.accent)
                     ) { Text(localizedText("СКАЧАТЬ ОБНОВЛЕНИЕ")) }
