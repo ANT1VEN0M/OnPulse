@@ -573,8 +573,16 @@ class MainActivity : ComponentActivity() {
                 }
             )
         }
-        // Refresh all saved feeds on every launch; stale nodes remain if the network is unavailable.
-        window.decorView.post { refreshSubscriptions() }
+        // Avoid downloading every feed on every app launch. Refresh only when at least
+        // one enabled feed has not been successfully updated in the last six hours.
+        window.decorView.post {
+            val now = System.currentTimeMillis()
+            val activeUrls = subscriptionUrls.filterNot { it in disabledSubscriptionUrls }
+            val refreshDue = activeUrls.any { url ->
+                now - (subscriptionUpdatedAt[url] ?: 0L) >= 6L * 60L * 60L * 1000L
+            }
+            if (refreshDue) refreshSubscriptions()
+        }
     }
 
     override fun onStart() {
