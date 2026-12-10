@@ -50,7 +50,9 @@ class SubscriptionRefreshWorker(
 
         // The app already refreshes feeds on launch. Avoid competing with a user
         // session or touching saved nodes while the VPN tunnel is active.
-        if (isAppForeground() || runCatching { VpnStatus.connected.value }.getOrDefault(false)) {
+        if (isAppForeground() ||
+            runCatching { VpnStatus.connected.value || VpnStatus.engineBusy.value }.getOrDefault(true)
+        ) {
             return Result.success()
         }
 
