@@ -88,14 +88,20 @@ class OnPulseVpnService : VpnService() {
                 val splitPackages = splitPrefs.getStringSet("split_tunnel_packages", emptySet())
                     ?.filter { it.isNotBlank() }
                     .orEmpty()
-                if (splitMode != "all" && splitPackages.isNotEmpty()) {
+                require(splitMode in setOf("all", "selected", "excluded")) {
+                    "Неизвестный режим маршрутизации приложений: $splitMode"
+                }
+                if (splitMode == "selected") {
+                    require(splitPackages.isNotEmpty()) {
+                        "Режим «Только выбранные приложения» включён, но список пуст. Выбери приложения в настройках маршрутизации."
+                    }
+                }
+                if (splitMode != "all") {
                     splitPackages.forEach { packageName ->
-                        runCatching {
-                            if (splitMode == "selected") builder.addAllowedApplication(packageName)
-                            else builder.addDisallowedApplication(packageName)
-                        }.onFailure {
-                            Log.w("OnPulse-VPN", "Split tunnel package skipped: $packageName", it)
-                        }
+                        // Never silently skip a package: in selected-only mode that
+                        // could accidentally turn an empty allow-list into full VPN routing.
+                        if (splitMode == "selected") builder.addAllowedApplication(packageName)
+                        else builder.addDisallowedApplication(packageName)
                     }
                 }
 
