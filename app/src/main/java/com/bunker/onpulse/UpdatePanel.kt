@@ -80,8 +80,8 @@ private fun readInstalledVersion(context: Context): Long {
 private fun fetchReleaseManifest(): OnPulseRelease {
     val candidates = listOf(
         "https://ghfast.top/$ONPULSE_UPDATE_MANIFEST",
-        "https://raw.githubusercontent.com/ANT1VEN0M/OnPulse-Releases/main/version.json",
-        "https://cdn.jsdelivr.net/gh/ANT1VEN0M/OnPulse-Releases@main/version.json"
+        "https://raw.githubusercontent.com/ANT1VEN0M/OnPulse/main/version.json",
+        "https://cdn.jsdelivr.net/gh/ANT1VEN0M/OnPulse@main/version.json"
     )
     var lastError: Exception? = null
     for (candidate in candidates) {
