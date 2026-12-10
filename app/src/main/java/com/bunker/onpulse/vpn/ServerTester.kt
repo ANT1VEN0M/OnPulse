@@ -9,6 +9,7 @@ import java.net.URL
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 data class ServiceCheckTarget(
     val name: String,
@@ -126,6 +127,11 @@ object ServerTester {
         val executor = Executors.newFixedThreadPool(MAX_PARALLEL_REQUESTS)
         var engineStarted = false
         try {
+            // A previous native run may report stopped before Android has released
+            // every loopback listener. Never reuse this batch's port range until
+            // the OS confirms that all ports are actually closed.
+            waitForProbeListenersClosed(servers.indices)
+
             val batch = XrayEngine.buildProbeBatchConfig(servers.map { it.raw })
             val validServerCount = batch.validIndices.size
             val totalRequests = validServerCount * targets.size
@@ -223,6 +229,10 @@ object ServerTester {
             )
         } finally {
             executor.shutdownNow()
+            // Do not stop/restart the native engine while HTTP workers may still
+            // hold SOCKS connections. Await their actual termination, not just
+            // the shutdownNow() request.
+            val workersTerminated = executor.awaitTermination(6, TimeUnit.SECONDS)
             if (engineStarted) {
                 // A failed native stop must abort the whole scan. Native state=false
                 // alone is insufficient: verify that this batch released every
@@ -232,6 +242,9 @@ object ServerTester {
                     "Xray не остановился после пакета проверки; следующий пакет заблокирован."
                 }
                 waitForProbeListenersClosed(servers.indices)
+            }
+            check(workersTerminated) {
+                "HTTP-потоки проверки не завершились за 6 секунд; повторный запуск Xray заблокирован."
             }
         }
     }
@@ -255,7 +268,7 @@ object ServerTester {
     }
 
     private fun waitForProbeListenersClosed(indices: IntRange) {
-        val deadline = System.nanoTime() + 5_000_000_000L
+        val deadline = System.nanoTime() + 10_000_000_000L
         var occupied = emptyList<Int>()
         while (System.nanoTime() < deadline) {
             occupied = indices.filter { index -> isTcpPortOpen(20000 + index) }
@@ -263,7 +276,7 @@ object ServerTester {
             Thread.sleep(100)
         }
         throw IllegalStateException(
-            "Xray остановился, но локальные порты не освободились: " +
+            "Локальные SOCKS-порты заняты до/после запуска Xray: " +
                 occupied.take(8).joinToString { (20000 + it).toString() } +
                 if (occupied.size > 8) " и ещё ${occupied.size - 8}" else ""
         )
