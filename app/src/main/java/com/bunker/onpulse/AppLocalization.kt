@@ -29,7 +29,7 @@ private val english = mapOf(
     "По этому фильтру серверов нет. Измени поиск или выбери «Все». " to "No servers match this filter. Change the search or select All.",
     "ЕЩЁ НЕ ПРОВЕРЕН" to "NOT CHECKED YET", "ДОБАВИТЬ КОНФИГУРАЦИИ" to "ADD CONFIGURATIONS",
     "СЕРВИСЫ ПРОВЕРКИ" to "CHECK SERVICES",
-    "Отметь сайты, которые должны открываться через VPN. Сервер пройдёт проверку, только если ответили все выбранные сервисы." to "Select the websites that must be reachable through the VPN. A server passes only if every selected service responds.",
+    "Выбери сайты для проверки через VPN. Сервер считается доступным, если отвечает хотя бы один выбранный сервис." to "Choose websites to test through the VPN. A server is considered reachable if at least one selected service responds.",
     "ВЫБРАТЬ ВСЁ" to "SELECT ALL", "БАЗОВЫЕ" to "ESSENTIAL",
     "МАГАЗИНЫ" to "SHOPPING", "СОЦСЕТИ" to "SOCIAL",
     "ВИДЕО / МУЗЫКА" to "VIDEO / MUSIC", "ОТКЛЮЧИТЬ ВСЁ" to "DISABLE ALL",
@@ -47,7 +47,20 @@ private val english = mapOf(
     "ФОНОВОЕ ИЗОБРАЖЕНИЕ" to "BACKGROUND IMAGE", "СБРОСИТЬ ФОН" to "RESET BACKGROUND",
     "Готовые темы можно оставить как основу и менять цвет акцента отдельно." to "Keep a preset theme and customize its accent color separately.",
     "ЯЗЫК ПРИЛОЖЕНИЯ" to "APP LANGUAGE", "Системный язык" to "System language",
-    "Главная" to "Home", "Серверы" to "Servers", "Маршрут" to "Routing", "Спидтест" to "Speed test", "Настройки" to "Settings", "ПРОВЕРЕНО СЕРВЕРОВ" to "SERVERS CHECKED"
+    "Главная" to "Home", "Серверы" to "Servers", "Маршрут" to "Routing", "Спидтест" to "Speed test", "Настройки" to "Settings", "ПРОВЕРЕНО СЕРВЕРОВ" to "SERVERS CHECKED",
+    "Все" to "All", "Живые" to "Live", "Проблемные" to "Issues", "Не проверены" to "Unchecked",
+    "Сервер не выбран" to "No server selected", "Активный сервер" to "Active server",
+    "ПОДКЛЮЧЕНО" to "CONNECTED", "ПРОВЕРКА" to "CHECKING", "ЗАПУСК" to "STARTING", "НЕ ПОДКЛЮЧЕНО" to "DISCONNECTED",
+    "ЗАЩИТА АКТИВНА" to "PROTECTION ACTIVE", "ПОИСК СТАБИЛЬНОГО СЕРВЕРА" to "FINDING A STABLE SERVER",
+    "УСТАНАВЛИВАЕМ ТУННЕЛЬ" to "STARTING TUNNEL", "НАЖМИ ДЛЯ ПОДКЛЮЧЕНИЯ" to "TAP TO CONNECT",
+    "ПОДПИСКИ" to "SUBSCRIPTIONS", "Свернуть управление" to "Collapse controls", "Управление источниками" to "Manage sources",
+    "ОТКЛЮЧЕНА · не участвует в авто-выборе" to "DISABLED · excluded from auto-select", "Ещё не обновлялась" to "Not updated yet",
+    "Поделиться подпиской" to "Share subscription", "ВКЛ" to "ON", "ВЫКЛ" to "OFF", "ЗАГРУЗКА…" to "LOADING…", "ДОБАВИТЬ" to "ADD",
+    "Локальные конфигурации" to "Local configurations", "НЕДОСТУПЕН" to "UNAVAILABLE",
+    "ИДЁТ ТЕСТ…" to "TESTING…", "ЗАПУСТИТЬ SPEED TEST" to "RUN SPEED TEST",
+    "Все приложения через VPN" to "All apps through VPN", "Только выбранные через VPN" to "Only selected apps through VPN",
+    "Все через VPN, кроме выбранных" to "All apps through VPN except selected", "Сначала выбери хотя бы одно приложение ниже." to "Select at least one app below first.",
+    "СКРЫТЬ СПИСОК ПРИЛОЖЕНИЙ" to "HIDE APP LIST", "ВЫБРАНО" to "SELECTED", "ПРИМЕНИТЬ" to "APPLY"
 )
 
 private val german = mapOf(
@@ -74,7 +87,7 @@ private val german = mapOf(
     "По этому фильтру серверов нет. Измени поиск или выбери «Все». " to "Keine Server für diesen Filter. Ändere die Suche oder wähle Alle.",
     "ЕЩЁ НЕ ПРОВЕРЕН" to "NOCH NICHT GEPRÜFT", "ДОБАВИТЬ КОНФИГУРАЦИИ" to "KONFIGURATIONEN HINZUFÜGEN",
     "СЕРВИСЫ ПРОВЕРКИ" to "PRÜFDIENSTE",
-    "Отметь сайты, которые должны открываться через VPN. Сервер пройдёт проверку, только если ответили все выбранные сервисы." to "Wähle Websites aus, die über VPN erreichbar sein müssen. Ein Server besteht den Test nur, wenn alle ausgewählten Dienste antworten.",
+    "Выбери сайты для проверки через VPN. Сервер считается доступным, если отвечает хотя бы один выбранный сервис." to "Wähle Websites für den VPN-Test. Ein Server gilt als erreichbar, wenn mindestens ein ausgewählter Dienst antwortet.",
     "ВЫБРАТЬ ВСЁ" to "ALLE AUSWÄHLEN", "БАЗОВЫЕ" to "GRUNDLEGEND",
     "МАГАЗИНЫ" to "SHOPS", "СОЦСЕТИ" to "SOZIALE NETZWERKE",
     "ВИДЕО / МУЗЫКА" to "VIDEO / MUSIK", "ОТКЛЮЧИТЬ ВСЁ" to "ALLE DEAKTIVIEREN",
@@ -92,7 +105,20 @@ private val german = mapOf(
     "ФОНОВОЕ ИЗОБРАЖЕНИЕ" to "HINTERGRUNDBILD", "СБРОСИТЬ ФОН" to "HINTERGRUND ZURÜCKSETZEN",
     "Готовые темы можно оставить как основу и менять цвет акцента отдельно." to "Du kannst ein Design beibehalten und die Akzentfarbe separat ändern.",
     "ЯЗЫК ПРИЛОЖЕНИЯ" to "APP-SPRACHE", "Системный язык" to "Systemsprache",
-    "Главная" to "Startseite", "Серверы" to "Server", "Маршрут" to "Routing", "Спидтест" to "Geschwindigkeitstest", "Настройки" to "Einstellungen", "ПРОВЕРЕНО СЕРВЕРОВ" to "GEPRÜFTE SERVER"
+    "Главная" to "Startseite", "Серверы" to "Server", "Маршрут" to "Routing", "Спидтест" to "Geschwindigkeitstest", "Настройки" to "Einstellungen", "ПРОВЕРЕНО СЕРВЕРОВ" to "GEPRÜFTE SERVER",
+    "Все" to "Alle", "Живые" to "Aktiv", "Проблемные" to "Probleme", "Не проверены" to "Nicht geprüft",
+    "Сервер не выбран" to "Kein Server ausgewählt", "Активный сервер" to "Aktiver Server",
+    "ПОДКЛЮЧЕНО" to "VERBUNDEN", "ПРОВЕРКА" to "PRÜFUNG", "ЗАПУСК" to "START", "НЕ ПОДКЛЮЧЕНО" to "NICHT VERBUNDEN",
+    "ЗАЩИТА АКТИВНА" to "SCHUTZ AKTIV", "ПОИСК СТАБИЛЬНОГО СЕРВЕРА" to "STABILER SERVER WIRD GESUCHT",
+    "УСТАНАВЛИВАЕМ ТУННЕЛЬ" to "TUNNEL WIRD GESTARTET", "НАЖМИ ДЛЯ ПОДКЛЮЧЕНИЯ" to "ZUM VERBINDEN TIPPEN",
+    "ПОДПИСКИ" to "ABONNEMENTS", "Свернуть управление" to "Steuerung einklappen", "Управление источниками" to "Quellen verwalten",
+    "ОТКЛЮЧЕНА · не участвует в авто-выборе" to "DEAKTIVIERT · nicht in der Autoauswahl", "Ещё не обновлялась" to "Noch nicht aktualisiert",
+    "Поделиться подпиской" to "Abonnement teilen", "ВКЛ" to "AN", "ВЫКЛ" to "AUS", "ЗАГРУЗКА…" to "LÄDT…", "ДОБАВИТЬ" to "HINZUFÜGEN",
+    "Локальные конфигурации" to "Lokale Konfigurationen", "НЕДОСТУПЕН" to "NICHT VERFÜGBAR",
+    "ИДЁТ ТЕСТ…" to "TEST LÄUFT…", "ЗАПУСТИТЬ SPEED TEST" to "SPEEDTEST STARTEN",
+    "Все приложения через VPN" to "Alle Apps über VPN", "Только выбранные через VPN" to "Nur ausgewählte Apps über VPN",
+    "Все через VPN, кроме выбранных" to "Alle Apps außer ausgewählten über VPN", "Сначала выбери хотя бы одно приложение ниже." to "Wähle zuerst mindestens eine App unten aus.",
+    "СКРЫТЬ СПИСОК ПРИЛОЖЕНИЙ" to "APP-LISTE AUSBLENDEN", "ВЫБРАНО" to "AUSGEWÄHLT", "ПРИМЕНИТЬ" to "ANWENDEN"
 )
 
 private val turkish = mapOf(
@@ -119,7 +145,7 @@ private val turkish = mapOf(
     "По этому фильтру серверов нет. Измени поиск или выбери «Все». " to "Bu filtrede sunucu yok. Aramayı değiştir veya Tümü'nü seç.",
     "ЕЩЁ НЕ ПРОВЕРЕН" to "HENÜZ KONTROL EDİLMEDİ", "ДОБАВИТЬ КОНФИГУРАЦИИ" to "YAPILANDIRMA EKLE",
     "СЕРВИСЫ ПРОВЕРКИ" to "KONTROL HİZMETLERİ",
-    "Отметь сайты, которые должны открываться через VPN. Сервер пройдёт проверку, только если ответили все выбранные сервисы." to "VPN üzerinden açılması gereken siteleri seç. Bir sunucu yalnızca seçilen tüm hizmetler yanıt verirse başarılı sayılır.",
+    "Выбери сайты для проверки через VPN. Сервер считается доступным, если отвечает хотя бы один выбранный сервис." to "VPN üzerinden test edilecek siteleri seç. En az bir seçili hizmet yanıt verirse sunucu erişilebilir sayılır.",
     "ВЫБРАТЬ ВСЁ" to "TÜMÜNÜ SEÇ", "БАЗОВЫЕ" to "TEMEL",
     "МАГАЗИНЫ" to "ALIŞVERİŞ", "СОЦСЕТИ" to "SOSYAL",
     "ВИДЕО / МУЗЫКА" to "VİDEO / MÜZİK", "ОТКЛЮЧИТЬ ВСЁ" to "TÜMÜNÜ KAPAT",
@@ -137,7 +163,20 @@ private val turkish = mapOf(
     "ФОНОВОЕ ИЗОБРАЖЕНИЕ" to "ARKA PLAN GÖRSELİ", "СБРОСИТЬ ФОН" to "ARKA PLANI SIFIRLA",
     "Готовые темы можно оставить как основу и менять цвет акцента отдельно." to "Hazır temayı koruyup vurgu rengini ayrıca değiştirebilirsin.",
     "ЯЗЫК ПРИЛОЖЕНИЯ" to "UYGULAMA DİLİ", "Системный язык" to "Sistem dili",
-    "Главная" to "Ana sayfa", "Серверы" to "Sunucular", "Маршрут" to "Yönlendirme", "Спидтест" to "Hız testi", "Настройки" to "Ayarlar", "ПРОВЕРЕНО СЕРВЕРОВ" to "KONTROL EDİLEN SUNUCULAR"
+    "Главная" to "Ana sayfa", "Серверы" to "Sunucular", "Маршрут" to "Yönlendirme", "Спидтест" to "Hız testi", "Настройки" to "Ayarlar", "ПРОВЕРЕНО СЕРВЕРОВ" to "KONTROL EDİLEN SUNUCULAR",
+    "Все" to "Tümü", "Живые" to "Çalışan", "Проблемные" to "Sorunlu", "Не проверены" to "Kontrol edilmedi",
+    "Сервер не выбран" to "Sunucu seçilmedi", "Активный сервер" to "Etkin sunucu",
+    "ПОДКЛЮЧЕНО" to "BAĞLANDI", "ПРОВЕРКА" to "KONTROL", "ЗАПУСК" to "BAŞLATILIYOR", "НЕ ПОДКЛЮЧЕНО" to "BAĞLI DEĞİL",
+    "ЗАЩИТА АКТИВНА" to "KORUMA ETKİN", "ПОИСК СТАБИЛЬНОГО СЕРВЕРА" to "KARARLI SUNUCU ARANIYOR",
+    "УСТАНАВЛИВАЕМ ТУННЕЛЬ" to "TÜNEL BAŞLATILIYOR", "НАЖМИ ДЛЯ ПОДКЛЮЧЕНИЯ" to "BAĞLANMAK İÇİN DOKUN",
+    "ПОДПИСКИ" to "ABONELİKLER", "Свернуть управление" to "Kontrolleri daralt", "Управление источниками" to "Kaynakları yönet",
+    "ОТКЛЮЧЕНА · не участвует в авто-выборе" to "DEVRE DIŞI · otomatik seçimde yok", "Ещё не обновлялась" to "Henüz güncellenmedi",
+    "Поделиться подпиской" to "Aboneliği paylaş", "ВКЛ" to "AÇIK", "ВЫКЛ" to "KAPALI", "ЗАГРУЗКА…" to "YÜKLENİYOR…", "ДОБАВИТЬ" to "EKLE",
+    "Локальные конфигурации" to "Yerel yapılandırmalar", "НЕДОСТУПЕН" to "KULLANILAMIYOR",
+    "ИДЁТ ТЕСТ…" to "TEST EDİLİYOR…", "ЗАПУСТИТЬ SPEED TEST" to "HIZ TESTİNİ BAŞLAT",
+    "Все приложения через VPN" to "Tüm uygulamalar VPN üzerinden", "Только выбранные через VPN" to "Yalnızca seçilen uygulamalar VPN üzerinden",
+    "Все через VPN, кроме выбранных" to "Seçilenler hariç tüm uygulamalar VPN üzerinden", "Сначала выбери хотя бы одно приложение ниже." to "Önce aşağıdan en az bir uygulama seç.",
+    "СКРЫТЬ СПИСОК ПРИЛОЖЕНИЙ" to "UYGULAMA LİSTESİNİ GİZLE", "ВЫБРАНО" to "SEÇİLDİ", "ПРИМЕНИТЬ" to "UYGULA"
 )
 
 @Composable
