@@ -35,6 +35,25 @@ jobs:
           javap -classpath /tmp/libxray-classes.jar -public libXray.LibXray libXray.RunXrayRequest libXray.TestXrayRequest libXray.GetXrayStateResponse libXray.LibXrayInvokeRequest
           echo "=== packaged native libraries ==="
           unzip -l app/libs/libXray.aar | grep -E 'jni/|\.so' | head -80
+      - name: Restore stable debug signing key (optional until configured)
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ONPULSE_DEBUG_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ONPULSE_DEBUG_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ONPULSE_DEBUG_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ONPULSE_DEBUG_KEY_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/onpulse-debug.jks"
+            {
+              echo "ONPULSE_DEBUG_STORE_FILE=$RUNNER_TEMP/onpulse-debug.jks"
+              echo "ONPULSE_DEBUG_STORE_PASSWORD=$STORE_PASSWORD"
+              echo "ONPULSE_DEBUG_KEY_ALIAS=$KEY_ALIAS"
+              echo "ONPULSE_DEBUG_KEY_PASSWORD=$KEY_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Stable OnPulse signing key loaded."
+          else
+            echo "::warning::Stable signing secrets are not configured. This APK will use a temporary key and will not be upgrade-compatible."
+          fi
       - name: Build debug APK
         run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
