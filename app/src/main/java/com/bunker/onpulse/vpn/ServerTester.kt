@@ -71,7 +71,7 @@ object ServerTester {
 
     // Keep each native Xray instance deliberately small. Thousands of
     // simultaneous inbounds make libXray unstable on some Android devices.
-    private const val SERVERS_PER_BATCH = 96
+    private const val SERVERS_PER_BATCH = 24
 
     fun testAll(
         servers: List<ServerConfig>,
@@ -224,39 +224,61 @@ object ServerTester {
         } finally {
             executor.shutdownNow()
             if (engineStarted) {
-                // A failed native stop must abort the whole scan. Never start the
-                // next chunk while listeners from this chunk may still exist.
+                // A failed native stop must abort the whole scan. Native state=false
+                // alone is insufficient: verify that this batch released every
+                // localhost listener before another batch can reuse its port range.
                 XrayEngine.stop()
                 check(!XrayEngine.isRunning()) {
                     "Xray не остановился после пакета проверки; следующий пакет заблокирован."
                 }
+                waitForProbeListenersClosed(servers.indices)
             }
         }
     }
 
     private fun waitForProbeListeners(validIndices: Set<Int>) {
         require(validIndices.isNotEmpty()) { "Нет проверочных SOCKS-портов" }
-        val ordered = validIndices.sorted()
-        // A few evenly distributed ports are enough to verify that Xray has
-        // finished creating the batch listeners without opening thousands of
-        // short-lived sockets for large subscriptions.
-        val sampleCount = minOf(ordered.size, 16)
-        // Avoid dividing by (sampleCount - 1) when a single server is tested.
-        val sample = if (sampleCount <= 1 || sampleCount == ordered.size) ordered else
-            (0 until sampleCount).map { position ->
-                ordered[(position.toLong() * (ordered.size - 1) / (sampleCount - 1)).toInt()]
-            }.distinct()
-        val deadline = System.nanoTime() + 10_000_000_000L
-        var lastMissingPort = -1
+        // Check every listener, not a sample. A batch is intentionally small,
+        // so full validation is cheap and prevents work starting on missing ports.
+        val deadline = System.nanoTime() + 15_000_000_000L
+        var missing = emptyList<Int>()
         while (System.nanoTime() < deadline) {
-            lastMissingPort = sample.firstOrNull { index -> !isSocksReady(20000 + index) }
-                ?.let { 20000 + it } ?: -1
-            if (lastMissingPort == -1) return
+            missing = validIndices.filter { index -> !isSocksReady(20000 + index) }
+            if (missing.isEmpty()) return
             Thread.sleep(150)
         }
         throw IllegalStateException(
-            "Проверочный Xray запустился, но SOCKS-порты не готовы (пример порта: $lastMissingPort). Серверы не признаны мёртвыми."
+            "Проверочный Xray запустился, но не поднял SOCKS-порты: " +
+                missing.take(8).joinToString { (20000 + it).toString() } +
+                if (missing.size > 8) " и ещё ${missing.size - 8}" else ""
         )
+    }
+
+    private fun waitForProbeListenersClosed(indices: IntRange) {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        var occupied = emptyList<Int>()
+        while (System.nanoTime() < deadline) {
+            occupied = indices.filter { index -> isTcpPortOpen(20000 + index) }
+            if (occupied.isEmpty()) return
+            Thread.sleep(100)
+        }
+        throw IllegalStateException(
+            "Xray остановился, но локальные порты не освободились: " +
+                occupied.take(8).joinToString { (20000 + it).toString() } +
+                if (occupied.size > 8) " и ещё ${occupied.size - 8}" else ""
+        )
+    }
+
+    private fun isTcpPortOpen(port: Int): Boolean {
+        val socket = Socket()
+        return try {
+            socket.connect(InetSocketAddress("127.0.0.1", port), 150)
+            true
+        } catch (_: Exception) {
+            false
+        } finally {
+            runCatching { socket.close() }
+        }
     }
 
     private fun sortResults(results: List<ServerTestResult>): List<ServerTestResult> =
