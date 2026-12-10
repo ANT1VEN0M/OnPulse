@@ -14,6 +14,7 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import androidx.core.app.NotificationCompat
+import com.bunker.onpulse.DiagnosticsLog
 
 class OnPulseVpnService : VpnService() {
     companion object {
@@ -39,6 +40,7 @@ class OnPulseVpnService : VpnService() {
     private var healthProblemReported = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        DiagnosticsLog.info("VPN_SERVICE", "onStartCommand action=${intent?.action ?: "null"} startId=$startId")
         if (intent?.action == ACTION_STOP) {
             VpnStatus.setEngineBusy(true)
             val generation = synchronized(commandGeneration) {
@@ -79,6 +81,7 @@ class OnPulseVpnService : VpnService() {
     }
 
     private fun startTunnel(raw: String, generation: Long, startId: Int) {
+        DiagnosticsLog.info("VPN_SERVICE", "startTunnel entered generation=$generation startId=$startId")
         XrayEngine.withLifecycleLock {
             synchronized(lock) {
             if (generation != commandGeneration.get()) return
@@ -95,6 +98,7 @@ class OnPulseVpnService : VpnService() {
                         "Предыдущий процесс Xray ещё работает; новый туннель не запускался"
                     }
                 }
+                DiagnosticsLog.info("VPN_SERVICE", "Preparing Android TUN and split routing")
                 VpnStatus.update("Подготовка защищённого туннеля…", false)
                 val builder = Builder()
                     .setSession("OnPulse")
@@ -121,11 +125,14 @@ class OnPulseVpnService : VpnService() {
                 val config = XrayEngine.buildTunConfig(raw, descriptor.fd)
                 markStage("Конфигурация TUN собрана")
                 XrayEngine.validate(config)
+                DiagnosticsLog.info("VPN_SERVICE", "Xray config validation passed")
                 markStage("Конфигурация прошла testXray")
                 XrayEngine.createSocketController(this)
                 markStage("Socket controller зарегистрирован")
                 markStage("Вызов runXray")
+                DiagnosticsLog.info("VPN_SERVICE", "Calling native Xray start")
                 XrayEngine.start(config)
+                DiagnosticsLog.info("VPN_SERVICE", "Native Xray start returned")
                 markStage("runXray вернулся, Xray running=true")
                 check(XrayEngine.isRunning()) { "Xray остановился сразу после запуска" }
 
@@ -138,6 +145,7 @@ class OnPulseVpnService : VpnService() {
                 VpnStatus.update("Защищённое соединение активно", true)
                 updateNotification("OnPulse подключён")
             } catch (error: Throwable) {
+                DiagnosticsLog.error("VPN_SERVICE", "Tunnel start failed", error)
                 Log.e("OnPulse-VPN", "Tunnel start failed", error)
                 stopHealthMonitorLocked()
                 val cleanupError = runCatching { XrayEngine.stop() }.exceptionOrNull()
@@ -219,6 +227,7 @@ class OnPulseVpnService : VpnService() {
     }
 
     private fun markStage(stage: String) {
+        DiagnosticsLog.info("VPN_STAGE", stage)
         getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE).edit()
             .putString("last_stage", stage)
             .putLong("last_stage_time", System.currentTimeMillis())
@@ -227,6 +236,7 @@ class OnPulseVpnService : VpnService() {
     }
 
     private fun stopTunnel(expectedGeneration: Long? = null, startId: Int? = null) {
+        DiagnosticsLog.info("VPN_SERVICE", "stopTunnel entered generation=${expectedGeneration ?: "destroy/revoke"} startId=$startId")
         if (expectedGeneration == null) {
             synchronized(commandGeneration) { commandGeneration.incrementAndGet() }
         }
@@ -243,6 +253,7 @@ class OnPulseVpnService : VpnService() {
             }
             val stopError = runCatching { XrayEngine.stop() }.exceptionOrNull()
             if (stopError != null) {
+                DiagnosticsLog.error("VPN_SERVICE", "Xray did not confirm shutdown", stopError)
                 Log.e("OnPulse-VPN", "Xray did not confirm shutdown", stopError)
             }
             XrayEngine.detachService(this)
@@ -253,6 +264,7 @@ class OnPulseVpnService : VpnService() {
             // can launch a probe batch while the previous Xray is still alive,
             // which makes every server look dead on the next scan.
             VpnStatus.setEngineBusy(stopError != null)
+            DiagnosticsLog.info("VPN_SERVICE", "Stop completed; confirmed=${stopError == null}")
             VpnStatus.update(
                 if (stopError == null) "VPN отключён"
                 else "Ошибка остановки Xray: ${stopError.message ?: "процесс не подтвердил остановку"}. Повторное подключение и проверка заблокированы.",

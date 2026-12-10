@@ -2,6 +2,7 @@ package com.bunker.onpulse.vpn
 
 import android.net.VpnService
 import android.util.Log
+import com.bunker.onpulse.DiagnosticsLog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.reflect.InvocationHandler
@@ -41,16 +42,23 @@ internal object XrayEngine {
     @Volatile private var socketController: Any? = null
 
     private fun invoke(method: String, payload: JSONObject = JSONObject()): JSONObject {
+        DiagnosticsLog.info("XRAY_API", "invoke $method")
         val request = JSONObject()
             .put("apiVersion", API_VERSION)
             .put("method", method)
             .put("payload", payload)
-        val raw = libClass.getMethod("invoke", String::class.java)
-            .invoke(null, request.toString()) as? String
-            ?: error("libXray вернул пустой ответ")
+        val raw = try {
+            libClass.getMethod("invoke", String::class.java).invoke(null, request.toString()) as? String
+                ?: error("libXray вернул пустой ответ")
+        } catch (error: Throwable) {
+            DiagnosticsLog.error("XRAY_API", "libXray invoke failed: $method", error)
+            throw error
+        }
         val response = JSONObject(raw)
         if (!response.optBoolean("success")) {
-            error(response.optString("error").ifBlank { "Ошибка libXray: $method" })
+            val reason = response.optString("error").ifBlank { "Ошибка libXray: $method" }
+            DiagnosticsLog.error("XRAY_API", "$method returned failure: $reason")
+            error(reason)
         }
         return response.optJSONObject("data") ?: JSONObject()
     }
@@ -215,6 +223,7 @@ internal object XrayEngine {
     }
 
     fun start(config: String) {
+        DiagnosticsLog.info("XRAY", "Starting native engine")
         invoke("runXray", JSONObject().put("xrayJson", config))
         repeat(20) {
             if (isRunning()) {
@@ -230,6 +239,7 @@ internal object XrayEngine {
         invoke("getXrayState").optBoolean("running", false)
 
     fun stop() {
+        DiagnosticsLog.info("XRAY", "Stop requested")
         runCatching { invoke("stopXray") }
             .onFailure { Log.w(TAG, "Xray stop command warning", it) }
 
@@ -256,6 +266,7 @@ internal object XrayEngine {
         // Keep the one registered proxy alive, but detach the finished service.
         // A later VPN session reuses the same proxy and updates its weak target.
         // The active service is detached by the caller through detachService().
+        DiagnosticsLog.info("XRAY", "Xray stopped and native state confirmed")
         Log.i(TAG, "Xray stopped and native state confirmed")
     }
 

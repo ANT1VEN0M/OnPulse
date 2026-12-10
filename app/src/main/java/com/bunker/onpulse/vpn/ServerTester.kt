@@ -1,6 +1,7 @@
 package com.bunker.onpulse.vpn
 
 import com.bunker.onpulse.ServerConfig
+import com.bunker.onpulse.DiagnosticsLog
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
@@ -80,7 +81,15 @@ object ServerTester {
         onProgress: (String) -> Unit,
         onServerResult: (ServerTestResult) -> Unit = {}
     ): List<ServerTestResult> = XrayEngine.withLifecycleLock {
-        testAllLocked(servers, targets, onProgress, onServerResult)
+        DiagnosticsLog.info("SERVER_TESTER", "Lifecycle lock acquired; servers=${servers.size}, targets=${targets.size}")
+        try {
+            testAllLocked(servers, targets, onProgress, onServerResult)
+        } catch (error: Throwable) {
+            DiagnosticsLog.error("SERVER_TESTER", "Full scan aborted", error)
+            throw error
+        } finally {
+            DiagnosticsLog.info("SERVER_TESTER", "Full scan transaction finished")
+        }
     }
 
     private fun testAllLocked(
@@ -97,6 +106,7 @@ object ServerTester {
         onProgress("Серверов: ${servers.size} · Сайтов на сервер: ${targets.size}")
 
         chunks.forEachIndexed { chunkIndex, chunk ->
+            DiagnosticsLog.info("SERVER_TESTER", "Starting batch ${chunkIndex + 1}/${chunks.size}; size=${chunk.size}")
             onProgress(
                 "Пакет ${chunkIndex + 1}/${chunks.size} · серверов в пакете: ${chunk.size} · " +
                     "готово: $finishedServers/${servers.size}"
@@ -109,6 +119,7 @@ object ServerTester {
                 )
             }
             results.addAll(chunkResults)
+            DiagnosticsLog.info("SERVER_TESTER", "Batch ${chunkIndex + 1} returned ${chunkResults.size} results")
             finishedServers += chunk.size
         }
 
@@ -130,7 +141,9 @@ object ServerTester {
             // A previous native run may report stopped before Android has released
             // every loopback listener. Never reuse this batch's port range until
             // the OS confirms that all ports are actually closed.
+            DiagnosticsLog.info("SERVER_TESTER", "Preflight: checking stale local SOCKS listeners")
             ensureProbeListenersReleased(servers.indices)
+            DiagnosticsLog.info("SERVER_TESTER", "Preflight passed; building probe config")
 
             val batch = XrayEngine.buildProbeBatchConfig(servers.map { it.raw })
             val validServerCount = batch.validIndices.size
@@ -149,8 +162,11 @@ object ServerTester {
             // Mark cleanup as required before invoking native start: runXray may
             // partially start and then fail its state confirmation.
             engineStarted = true
+            DiagnosticsLog.info("SERVER_TESTER", "Starting probe Xray; validServers=$validServerCount, requests=$totalRequests")
             XrayEngine.startProbeBatch(batch.config)
+            DiagnosticsLog.info("SERVER_TESTER", "Probe Xray start returned; waiting for SOCKS listeners")
             waitForProbeListeners(batch.validIndices)
+            DiagnosticsLog.info("SERVER_TESTER", "All expected SOCKS listeners are ready")
 
             val completion = ExecutorCompletionService<EndpointResult>(executor)
             var submitted = 0
@@ -222,6 +238,7 @@ object ServerTester {
             }
             return results
         } catch (error: Exception) {
+            DiagnosticsLog.error("SERVER_TESTER", "Probe batch failed", error)
             throw IllegalStateException(
                 "Пакет проверки прерван; серверы этого пакета не признаны мёртвыми: " +
                     (error.message ?: error.javaClass.simpleName),
@@ -233,15 +250,18 @@ object ServerTester {
             // hold SOCKS connections. Await their actual termination, not just
             // the shutdownNow() request.
             val workersTerminated = runCatching { executor.awaitTermination(6, TimeUnit.SECONDS) }.getOrDefault(false)
+            DiagnosticsLog.info("SERVER_TESTER", "HTTP worker shutdown complete=$workersTerminated; engineStarted=$engineStarted")
             if (engineStarted) {
                 // A failed native stop must abort the whole scan. Native state=false
                 // alone is insufficient: verify that this batch released every
                 // localhost listener before another batch can reuse its port range.
+                DiagnosticsLog.info("SERVER_TESTER", "Stopping probe Xray")
                 XrayEngine.stop()
                 check(!XrayEngine.isRunning()) {
                     "Xray не остановился после пакета проверки; следующий пакет заблокирован."
                 }
                 waitForProbeListenersClosed(servers.indices)
+                DiagnosticsLog.info("SERVER_TESTER", "Probe Xray stopped and local listeners released")
             }
             check(workersTerminated) {
                 "HTTP-потоки проверки не завершились за 6 секунд; повторный запуск Xray заблокирован."
@@ -279,6 +299,7 @@ object ServerTester {
             waitForProbeListenersClosed(indices)
             return
         } catch (firstError: Exception) {
+            DiagnosticsLog.warn("SERVER_TESTER", "Stale listener detected; attempting Xray stop/recovery", firstError)
             val recovery = runCatching {
                 XrayEngine.stop()
                 check(!XrayEngine.isRunning()) {
@@ -286,9 +307,13 @@ object ServerTester {
                 }
                 waitForProbeListenersClosed(indices)
             }
-            if (recovery.isSuccess) return
+            if (recovery.isSuccess) {
+                DiagnosticsLog.info("SERVER_TESTER", "Stale listener recovery succeeded")
+                return
+            }
             val recoveryMessage = recovery.exceptionOrNull()?.message
                 ?: "неизвестная ошибка повторной очистки"
+            DiagnosticsLog.error("SERVER_TESTER", "Stale listener recovery failed", recovery.exceptionOrNull())
             throw IllegalStateException(
                 "После прошлой проверки остались занятые SOCKS-порты. " +
                     "Автоочистка Xray не помогла: $recoveryMessage. " +
@@ -384,6 +409,7 @@ object ServerTester {
             if (status in 200..499) EndpointResult(serverIndex, name, elapsed, null)
             else EndpointResult(serverIndex, name, null, "$name: HTTP $status")
         } catch (error: Exception) {
+            DiagnosticsLog.warn("SERVER_TESTER", "HTTP check failed: serverIndex=$serverIndex service=$name", error)
             EndpointResult(serverIndex, name, null, "$name: ${error.message ?: error.javaClass.simpleName}")
         } finally {
             runCatching { connection?.disconnect() }
