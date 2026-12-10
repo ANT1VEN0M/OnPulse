@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import com.bunker.onpulse.vpn.OnPulseVpnService
 import com.bunker.onpulse.vpn.VpnStatus
 import com.bunker.onpulse.vpn.ServerTester
+import com.bunker.onpulse.vpn.ServerTestResult
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.Canvas
@@ -153,7 +154,7 @@ class MainActivity : ComponentActivity() {
     private fun saveServers(servers: List<ServerConfig>) {
         importedServers = servers
         ServerConfigStore.save(getSharedPreferences("onpulse_ui", MODE_PRIVATE), servers)
-        if (selectedServerId !in servers.map { it.id }) selectedServerId = servers.firstOrNull()?.id
+        if (selectedServerId == null || servers.none { it.id == selectedServerId }) selectedServerId = servers.firstOrNull()?.id
     }
 
     private fun addSubscription(rawUrl: String) {
