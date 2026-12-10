@@ -1357,6 +1357,22 @@ private fun ServiceChecksPanel(
                 Text("ВЫБРАТЬ ВСЁ", color = theme.accent, fontSize = 10.sp)
             }
         }
+        fun applyPreset(names: Set<String>) {
+            onTargetsChange(targets.map { target ->
+                if (target.custom) target else target.copy(enabled = target.name in names)
+            })
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { applyPreset(setOf("Telegram", "YouTube", "ChatGPT", "Gemini")) }, modifier = Modifier.weight(1f)) { Text("БАЗОВЫЕ", fontSize = 9.sp, color = theme.accent) }
+                TextButton(onClick = { applyPreset(setOf("Яндекс Маркет", "Ozon", "Wildberries", "Avito", "Мегамаркет", "DNS", "AliExpress")) }, modifier = Modifier.weight(1f)) { Text("МАГАЗИНЫ", fontSize = 9.sp, color = theme.accent) }
+                TextButton(onClick = { applyPreset(setOf("ВКонтакте", "VK Видео", "TikTok", "Instagram", "Facebook", "X", "Reddit")) }, modifier = Modifier.weight(1f)) { Text("СОЦСЕТИ", fontSize = 9.sp, color = theme.accent) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { applyPreset(setOf("YouTube", "VK Видео", "Netflix", "Spotify", "Twitch", "RuTube")) }, modifier = Modifier.weight(1f)) { Text("ВИДЕО / МУЗЫКА", fontSize = 9.sp, color = theme.accent) }
+                TextButton(onClick = { onTargetsChange(targets.map { it.copy(enabled = false) }) }, modifier = Modifier.weight(1f)) { Text("ОТКЛЮЧИТЬ ВСЁ", fontSize = 9.sp, color = theme.muted) }
+            }
+        }
         targets.forEach { target ->
             Row(
                 Modifier.fillMaxWidth().padding(vertical = 4.dp)
