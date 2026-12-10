@@ -770,7 +770,7 @@ class MainActivity : ComponentActivity() {
         val candidates = importedServers.toList()
         val configuredProbe = ServiceCheckTarget("Пинг", probeUrl, enabled = true, custom = true)
         val selectedTargets = serviceTargets.filter { it.enabled } + configuredProbe
-        if (selectedTargets.isEmpty()) {
+        if (serviceTargets.none { it.enabled }) {
             VpnStatus.update("Выбери хотя бы один сервис в разделе «Ещё → Сервисы проверки»", false)
             return
         }
@@ -1570,6 +1570,7 @@ private fun SplitTunnelPanel(
     onChange: (String, Set<String>) -> Unit
 ) {
     var search by remember { mutableStateOf("") }
+    var modeWarning by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth()) {
         Text("SPLIT TUNNEL", color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(6.dp))
@@ -1585,10 +1586,20 @@ private fun SplitTunnelPanel(
                     .background(theme.surface).padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                RadioButton(selected = mode == value, onClick = { onChange(value, selectedPackages) })
+                RadioButton(selected = mode == value, onClick = {
+                    if (value == "selected" && selectedPackages.isEmpty()) {
+                        modeWarning = "Сначала выбери хотя бы одно приложение ниже."
+                    } else {
+                        modeWarning = null
+                        onChange(value, selectedPackages)
+                    }
+                })
                 Text(label, color = theme.text, fontSize = 12.sp)
             }
             Spacer(Modifier.height(5.dp))
+        }
+        if (modeWarning != null) {
+            Text(modeWarning.orEmpty(), color = Color(0xFFE0A64E), fontSize = 11.sp)
         }
         if (mode != "all") {
             Spacer(Modifier.height(8.dp))
