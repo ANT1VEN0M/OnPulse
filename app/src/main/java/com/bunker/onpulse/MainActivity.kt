@@ -1601,7 +1601,7 @@ private fun SplitTunnelPanel(
         if (modeWarning != null) {
             Text(modeWarning.orEmpty(), color = Color(0xFFE0A64E), fontSize = 11.sp)
         }
-        if (mode != "all") {
+        {
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = search,
