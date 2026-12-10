@@ -191,6 +191,30 @@ fun localizedText(source: String): String {
 }
 
 @Composable
+fun localizedRuntimeRoute(mode: String, count: Int): String = when (LocalAppLanguage.current) {
+    "en" -> when (mode) {
+        "selected" -> "Route: only $count selected apps"
+        "excluded" -> "Route: all apps except $count excluded"
+        else -> "Route: all apps through VPN"
+    }
+    "de" -> when (mode) {
+        "selected" -> "Route: nur $count ausgewählte Apps"
+        "excluded" -> "Route: alle Apps außer $count ausgeschlossenen"
+        else -> "Route: alle Apps über VPN"
+    }
+    "tr" -> when (mode) {
+        "selected" -> "Yönlendirme: yalnızca seçilen $count uygulama"
+        "excluded" -> "Yönlendirme: hariç tutulan $count uygulama dışında tümü"
+        else -> "Yönlendirme: tüm uygulamalar VPN üzerinden"
+    }
+    else -> when (mode) {
+        "selected" -> "Маршрут: только $count выбранных приложений"
+        "excluded" -> "Маршрут: все приложения, кроме $count исключённых"
+        else -> "Маршрут: все приложения через VPN"
+    }
+}
+
+@Composable
 fun localizedRuntimeServerCount(saved: Int, live: Int): String = when (LocalAppLanguage.current) {
     "en" -> "SAVED: $saved · LIVE: $live"
     "de" -> "GESPEICHERT: $saved · AKTIV: $live"
