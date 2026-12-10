@@ -382,7 +382,7 @@ private fun OnPulseApp(
                     } else {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             when (selectedTab) {
-                                0 -> HomeContent(theme, permissionGranted, connected, message, onVpnAction)
+                                0 -> HomeContent(theme, permissionGranted, connected, message, testResults[selectedServerId], onVpnAction)
                                 2 -> SimplePanel(theme, "СТАТИСТИКА", "Здесь появятся скорость, трафик и время соединения.", "Статистика появится после подключения")
                                 else -> ThemePanel(theme, selectedTheme, onThemeSelected)
                             }
@@ -416,7 +416,7 @@ private fun OnPulseApp(
 }
 
 @Composable
-private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, onVpnAction: () -> Unit) {
+private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, testResult: ServerTestResult?, onVpnAction: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(8.dp))
         Box(
@@ -445,6 +445,26 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             Spacer(Modifier.width(14.dp))
             Text(message, color = theme.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
             Text("›", color = theme.muted, fontSize = 28.sp)
+        }
+        if (testResult != null) {
+            Spacer(Modifier.height(18.dp))
+            Text("ДОСТУП К СЕРВИСАМ", color = theme.muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("Telegram" to "TG", "YouTube" to "YT", "ChatGPT" to "GPT", "Gemini" to "GEM").forEach { (name, short) ->
+                    val ok = testResult.serviceResults[name] == true
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                            .background(theme.surface.copy(alpha = 0.92f))
+                            .border(1.dp, if (ok) Color(0xFF3FA879) else theme.muted.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                            .padding(vertical = 9.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(if (ok) "✓" else "×", color = if (ok) Color(0xFF3FA879) else theme.muted, fontSize = 15.sp)
+                        Text(short, color = theme.text, fontSize = 9.sp)
+                    }
+                }
+            }
         }
         Spacer(Modifier.height(20.dp))
         Text(
