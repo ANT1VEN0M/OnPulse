@@ -88,6 +88,28 @@ private fun formatTrafficBytes(bytes: Long): String {
 }
 
 private data class SplitTunnelApp(val packageName: String, val label: String)
+private data class CommunitySubscription(val category: String, val name: String, val url: String, val author: String)
+
+private val communitySubscriptionCatalog = listOf(
+    CommunitySubscription("Мои VPN-подписки", "Кошка жена VPN", "https://cat-wife.halyavusvpnus.workers.dev/", "Публикатор: @halyava_vpnz; автор сервиса не указан"),
+    CommunitySubscription("Мои VPN-подписки", "Халява VPN · Aeryx", "https://halyavavpnz.aeryxvpn.workers.dev", "AeryxVPN · @AeryxVPN"),
+    CommunitySubscription("Долго работающие", "PizdukVPN", "https://pizdukmod.github.io/PizdukVPN.Web/", "PizdukVPN · @pizmod"),
+    CommunitySubscription("Долго работающие", "HiddifyCode · allhiddifyvpn", "https://github.com/Remiuc0ff/vpn-hiddifycode/raw/refs/heads/main/allhiddifyvpn", "Remiuc0ff"),
+    CommunitySubscription("Долго работающие", "HavenVPN", "https://raw.githubusercontent.com/s0ulcoil/HavenVPN/refs/heads/main/Haven", "s0ulcoil"),
+    CommunitySubscription("Долго работающие", "AeryxVPN", "https://pozor.bond/sub/aeryxvpn", "AeryxVPN"),
+    CommunitySubscription("Долго работающие", "HiddifyCode · sigridforum", "https://github.com/Remiuc0ff/vpn-hiddifycode/raw/refs/heads/main/sigridforum", "Remiuc0ff"),
+    CommunitySubscription("Долго работающие", "Libre Configs · minis", "https://raw.githubusercontent.com/Fakeonomics/libre-configs/gh-pages/special/minis", "Fakeonomics"),
+    CommunitySubscription("Долго работающие", "RKP · bl", "https://hub.mos.ru/rkp/sub-roskompozor/raw/main/bl", "RKP / sub-roskompozor"),
+    CommunitySubscription("Долго работающие", "HappCluchi VPN", "https://freevpn.happcluchi.workers.dev", "HappCluchi (по домену; авторство не подтверждено)"),
+    CommunitySubscription("Долго работающие", "RKP · wl", "https://hub.mos.ru/rkp/sub-roskompozor/raw/main/wl", "RKP / sub-roskompozor"),
+    CommunitySubscription("Долго работающие", "Vsem", "https://clck.ru/3VbV3Z#Vsem", "Vsem (короткая ссылка; первоисточник не подтверждён)"),
+    CommunitySubscription("Долго работающие", "VlessForU · working configs", "https://sub.vlessfo.ru/vlessforu/working_configs.txt", "VlessForU"),
+    CommunitySubscription("Долго работающие", "Gidroksi · black-list", "https://gidroksi.fun/black-list", "Gidroksi"),
+    CommunitySubscription("Долго работающие", "Gidroksi · free", "https://gidroksi.fun/free", "Gidroksi"),
+    CommunitySubscription("Долго работающие", "SafeVPN", "https://sub.safecdn.eu.cc/sub", "SafeVPN"),
+    CommunitySubscription("Долго работающие", "VPN · короткая ссылка clck.ly", "https://clck.ly/3WnEfT", "Автор не указан; короткая ссылка"),
+    CommunitySubscription("Долго работающие", "OWPN Key", "https://owpn-key.duckdns.org/sub/6d55ba5cefd846d19b3b5f94d59a2f3b1eb2e02110da427b", "Автор не указан")
+)
 
 data class PulseTheme(
     val name: String,
@@ -1580,6 +1602,7 @@ private fun ServersPanel(
     var subscriptionRenameDraft by remember { mutableStateOf("") }
     var pendingServerRemoval by remember { mutableStateOf<ServerConfig?>(null) }
     var subscriptionsExpanded by remember { mutableStateOf(false) }
+    var communityCatalogExpanded by remember { mutableStateOf(false) }
     var autoRefreshHours by remember { mutableIntStateOf(context.getSharedPreferences("onpulse_ui", android.content.Context.MODE_PRIVATE).getInt("subscription_refresh_hours", 0)) }
     var serverSearch by remember { mutableStateOf("") }
     var serverFilter by remember { mutableStateOf("Все") }
@@ -1801,6 +1824,53 @@ private fun ServersPanel(
                         }
                     }
                     Spacer(Modifier.height(6.dp))
+                }
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .background(theme.background.copy(alpha = 0.72f))
+                        .border(1.dp, theme.muted.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                        .padding(10.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().clickable { communityCatalogExpanded = !communityCatalogExpanded },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("КАТАЛОГ СООБЩЕСТВА · 18", color = theme.text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Подборка @halyava_vpnz · авторы указаны у источников", color = theme.muted, fontSize = 8.sp)
+                        }
+                        Text(if (communityCatalogExpanded) "−" else "+", color = theme.accent, fontSize = 20.sp)
+                    }
+                    if (communityCatalogExpanded) {
+                        Spacer(Modifier.height(8.dp))
+                        Text("Добавляй только нужные источники. Публичные узлы принадлежат третьим лицам; их безопасность и доступность OnPulse не гарантирует.", color = theme.muted, fontSize = 9.sp, lineHeight = 13.sp)
+                        communitySubscriptionCatalog.groupBy { it.category }.forEach { (category, entries) ->
+                            Spacer(Modifier.height(10.dp))
+                            Text(category.uppercase(), color = theme.accent, fontSize = 9.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.SemiBold)
+                            entries.forEach { entry ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 6.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(theme.surface.copy(alpha = 0.9f))
+                                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(entry.name, color = theme.text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                                        Text("Автор: ${entry.author}", color = theme.muted, fontSize = 8.sp, maxLines = 2)
+                                    }
+                                    TextButton(
+                                        onClick = { onAddSubscription(entry.url, entry.name) },
+                                        enabled = entry.url !in subscriptionUrls && !isLoadingSubscription,
+                                        contentPadding = PaddingValues(horizontal = 6.dp)
+                                    ) {
+                                        Text(if (entry.url in subscriptionUrls) "ЕСТЬ" else "ДОБАВИТЬ", color = theme.accent, fontSize = 8.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
