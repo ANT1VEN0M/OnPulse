@@ -87,7 +87,7 @@ private fun formatTrafficBytes(bytes: Long): String {
 
 private data class SplitTunnelApp(val packageName: String, val label: String)
 
-private data class PulseTheme(
+data class PulseTheme(
     val name: String,
     val background: Color,
     val surface: Color,
