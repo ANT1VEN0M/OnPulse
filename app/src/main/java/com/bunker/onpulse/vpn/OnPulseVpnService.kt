@@ -81,7 +81,10 @@ class OnPulseVpnService : VpnService() {
     private fun startTunnel(raw: String, generation: Long, startId: Int) {
         synchronized(lock) {
             if (generation != commandGeneration.get()) return
-            if (engineStarted) return
+            if (engineStarted) {
+                VpnStatus.setEngineBusy(false)
+                return
+            }
             try {
                 // A previous stop may have timed out while native Xray was still alive.
                 // Retry cleanup before creating another TUN session.
