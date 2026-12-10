@@ -4,6 +4,8 @@ on:
   push:
     tags:
       - "v*"
+    branches:
+      - "publish/v*"
 
 permissions:
   contents: write
@@ -68,7 +70,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
+          if [[ "$GITHUB_REF" == refs/heads/publish/* ]]; then
+            TAG="${GITHUB_REF_NAME#publish/}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
           if gh release view "$TAG" --repo ANT1VEN0M/OnPulse >/dev/null 2>&1; then
             gh release upload "$TAG" release/OnPulse.apk --repo ANT1VEN0M/OnPulse --clobber
           else
@@ -76,7 +82,7 @@ jobs:
               --repo ANT1VEN0M/OnPulse \
               --target main \
               --title "OnPulse ${TAG}" \
-              --notes-file RELEASE_NOTES_0.5.0_RU.md
+              --notes-file "RELEASE_NOTES_${VERSION_NAME}_RU.md"
           fi
 
       - name: Publish update manifest after APK is available
@@ -90,7 +96,7 @@ jobs:
           test -n "$VERSION_CODE" && test -n "$VERSION_NAME"
           test "$TAG" = "v$VERSION_NAME"
           SHA256="$(cat release/sha256.txt)"
-          NOTES="$(tr '\n' ' ' < RELEASE_NOTES_0.5.0_RU.md)"
+          NOTES="$(tr '\n' ' ' < RELEASE_NOTES_${VERSION_NAME}_RU.md)"
           DOWNLOAD_URL="https://github.com/ANT1VEN0M/OnPulse/releases/download/${TAG}/OnPulse.apk"
           jq -n --arg version "$VERSION_NAME" --argjson versionCode "$VERSION_CODE" \
             --arg downloadUrl "$DOWNLOAD_URL" --arg sha256 "$SHA256" \
