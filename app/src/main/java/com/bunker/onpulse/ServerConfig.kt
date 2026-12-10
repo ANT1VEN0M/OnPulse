@@ -12,7 +12,9 @@ data class ServerConfig(
     val protocol: String,
     val address: String,
     val port: Int,
-    val raw: String
+    val raw: String,
+    val subscriptionId: String? = null,
+    val subscriptionName: String? = null
 )
 
 object ServerConfigParser {
@@ -100,7 +102,9 @@ object ServerConfigStore {
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
                 ServerConfig(
                     item.optString("id"), item.optString("name"), item.optString("protocol"),
-                    item.optString("address"), item.optInt("port"), item.optString("raw")
+                    item.optString("address"), item.optInt("port"), item.optString("raw"),
+                    item.optString("subscription_id").takeIf { it.isNotBlank() },
+                    item.optString("subscription_name").takeIf { it.isNotBlank() }
                 )
             }
         }.getOrDefault(emptyList())
@@ -111,6 +115,8 @@ object ServerConfigStore {
             array.put(JSONObject().apply {
                 put("id", server.id); put("name", server.name); put("protocol", server.protocol)
                 put("address", server.address); put("port", server.port); put("raw", server.raw)
+                put("subscription_id", server.subscriptionId.orEmpty())
+                put("subscription_name", server.subscriptionName.orEmpty())
             })
         }
         preferences.edit().putString(KEY, array.toString()).apply()
