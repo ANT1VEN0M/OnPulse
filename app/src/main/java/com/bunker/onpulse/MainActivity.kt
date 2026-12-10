@@ -461,7 +461,10 @@ class MainActivity : ComponentActivity() {
                 val content = try {
                     readSubscriptionBody(connection)
                 } finally { connection.disconnect() }
-                val parsed = ServerConfigParser.parse(content)
+                val sourceName = runCatching { URL(url).host }.getOrDefault("Подписка")
+                val parsed = ServerConfigParser.parse(content).map {
+                    it.copy(subscriptionId = url, subscriptionName = sourceName)
+                }
                 runOnUiThread {
                     if (parsed.isEmpty()) {
                         importMessage = "Подписка загружена, но поддерживаемых конфигураций не найдено."
@@ -489,7 +492,7 @@ class MainActivity : ComponentActivity() {
         if (urls.isEmpty() || isLoadingSubscription) return
         isLoadingSubscription = true
         Thread {
-            val parsed = mutableListOf<ServerConfig>()
+            val refreshedByUrl = linkedMapOf<String, List<ServerConfig>>()
             val errors = mutableListOf<String>()
             urls.forEach { url ->
                 try {
@@ -502,15 +505,20 @@ class MainActivity : ComponentActivity() {
                     val body = try {
                         readSubscriptionBody(connection)
                     } finally { connection.disconnect() }
-                    parsed += ServerConfigParser.parse(body)
+                    val sourceName = runCatching { URL(url).host }.getOrDefault("Подписка")
+                    refreshedByUrl[url] = ServerConfigParser.parse(body).map {
+                        it.copy(subscriptionId = url, subscriptionName = sourceName)
+                    }
                 } catch (error: Throwable) {
                     errors += "${runCatching { URL(url).host }.getOrDefault(url)}: ${error.message ?: "ошибка"}"
                 }
             }
             runOnUiThread {
-                val before = importedServers.size
-                saveServers((importedServers + parsed).distinctBy { it.raw })
-                importMessage = "Обновление завершено: новых серверов ${importedServers.size - before}." +
+                val refreshedIds = refreshedByUrl.keys
+                val kept = importedServers.filterNot { it.subscriptionId in refreshedIds }
+                val refreshed = refreshedByUrl.values.flatten()
+                saveServers((kept + refreshed).distinctBy { it.raw })
+                importMessage = "Подписок обновлено: ${refreshedByUrl.size}. Серверов: ${importedServers.size}." +
                     if (errors.isNotEmpty()) " Ошибки: ${errors.joinToString()}" else ""
                 isLoadingSubscription = false
             }
