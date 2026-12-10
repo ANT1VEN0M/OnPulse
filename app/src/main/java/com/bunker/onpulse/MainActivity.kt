@@ -1097,18 +1097,18 @@ private fun OnPulseApp(
         if (showBatteryPrompt) {
             AlertDialog(
                 onDismissRequest = onDismissBatteryPrompt,
-                title = { Text(localizedText("Разрешить работу в фоне?")) },
+                title = { Text(localizedText(localizedText("Разрешить работу в фоне?"))) },
                 text = {
-                    Text(localizedText("Чтобы VPN не отключался в фоне и после блокировки экрана, Android может ограничивать OnPulse. Рекомендуем разрешить работу без ограничений батареи. Это немного увеличит расход аккумулятора."))
+                    Text(localizedText(localizedText("Чтобы VPN не отключался в фоне и после блокировки экрана, Android может ограничивать OnPulse. Рекомендуем разрешить работу без ограничений батареи. Это немного увеличит расход аккумулятора.")))
                 },
                 confirmButton = {
                     TextButton(onClick = onRequestBatteryExemption) {
-                        Text("НАСТРОИТЬ", color = theme.accent)
+                        Text(localizedText("НАСТРОИТЬ"), color = theme.accent)
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = onDismissBatteryPrompt) {
-                        Text("ПОЗЖЕ", color = theme.muted)
+                        Text(localizedText("ПОЗЖЕ"), color = theme.muted)
                     }
                 }
             )
@@ -1247,7 +1247,7 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
                 .border(1.dp, theme.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
                 .padding(horizontal = 16.dp, vertical = 13.dp)
         ) {
-            Text("СЕРВЕР ВЫХОДА", color = theme.muted, fontSize = 9.sp, letterSpacing = 1.6.sp)
+            Text(localizedText("СЕРВЕР ВЫХОДА"), color = theme.muted, fontSize = 9.sp, letterSpacing = 1.6.sp)
             Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(selectedServer?.name ?: "Сервер не выбран", color = theme.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
@@ -1329,7 +1329,7 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            Text("АВТОВЫБОР ЛУЧШЕГО СЕРВЕРА", color = theme.muted, fontSize = 10.sp, letterSpacing = 0.8.sp)
+            Text(localizedText("АВТОВЫБОР ЛУЧШЕГО СЕРВЕРА"), color = theme.muted, fontSize = 10.sp, letterSpacing = 0.8.sp)
             Spacer(Modifier.width(10.dp))
             Switch(checked = autoMode, onCheckedChange = onAutoModeChange)
         }
@@ -1363,7 +1363,7 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF35D07F)))
                     Spacer(Modifier.width(8.dp))
-                    Text("ЗАЩИЩЁННЫЙ ТУННЕЛЬ ПОДНЯТ", color = Color(0xFF72E5A5), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
+                    Text(localizedText("ЗАЩИЩЁННЫЙ ТУННЕЛЬ ПОДНЯТ"), color = Color(0xFF72E5A5), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
                 }
                 Spacer(Modifier.height(7.dp))
                 Text(selectedServer?.name ?: "Активный сервер", color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
@@ -1379,7 +1379,7 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
         if (crashReportAvailable) {
             Spacer(Modifier.height(10.dp))
             OutlinedButton(onClick = onCopyCrashReport, modifier = Modifier.fillMaxWidth()) {
-                Text("СКОПИРОВАТЬ ЛОГИ ДИАГНОСТИКИ", color = theme.accent, fontSize = 11.sp)
+                Text(localizedText("СКОПИРОВАТЬ ЛОГИ ДИАГНОСТИКИ"), color = theme.accent, fontSize = 11.sp)
             }
         }
     }
@@ -1397,7 +1397,7 @@ private fun SpeedTestPanel(
     Column(Modifier.fillMaxWidth().padding(top = 30.dp)) {
         Text("SPEED TEST", color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(8.dp))
-        Text("Измерение через активный VPN-туннель", color = theme.muted, fontSize = 12.sp)
+        Text(localizedText("Измерение через активный VPN-туннель"), color = theme.muted, fontSize = 12.sp)
         Spacer(Modifier.height(20.dp))
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
@@ -1423,11 +1423,11 @@ private fun SpeedTestPanel(
             }
             if (!connected) {
                 Spacer(Modifier.height(8.dp))
-                Text("Сначала подключи VPN — иначе измерение будет не через туннель.", color = theme.muted, fontSize = 11.sp)
+                Text(localizedText("Сначала подключи VPN — иначе измерение будет не через туннель."), color = theme.muted, fontSize = 11.sp)
             }
         }
         Spacer(Modifier.height(12.dp))
-        Text("Тест использует реальные HTTP-загрузку и отправку данных. Результаты не подставляются искусственно.", color = theme.muted, fontSize = 11.sp, lineHeight = 17.sp)
+        Text(localizedText("Тест использует реальные HTTP-загрузку и отправку данных. Результаты не подставляются искусственно."), color = theme.muted, fontSize = 11.sp, lineHeight = 17.sp)
     }
 }
 
@@ -1517,14 +1517,14 @@ private fun ServersPanel(
             ?: if (url == BUNKER_MIX_URL) "Бункер MIX" else runCatching { URL(url).host }.getOrDefault("Подписка")
         AlertDialog(
             onDismissRequest = { pendingSubscriptionRemoval = null },
-            title = { Text(localizedText("Удалить подписку?")) },
+            title = { Text(localizedText(localizedText("Удалить подписку?"))) },
             text = { Text("$displayName и все её серверы будут удалены с устройства. Это не отменяет подписку у провайдера.") },
             confirmButton = {
                 TextButton(onClick = { onRemoveSubscription(url); pendingSubscriptionRemoval = null }) {
-                    Text("УДАЛИТЬ", color = theme.accent)
+                    Text(localizedText("УДАЛИТЬ"), color = theme.accent)
                 }
             },
-            dismissButton = { TextButton(onClick = { pendingSubscriptionRemoval = null }) { Text(localizedText("ОТМЕНА")) } }
+            dismissButton = { TextButton(onClick = { pendingSubscriptionRemoval = null }) { Text(localizedText(localizedText("ОТМЕНА"))) } }
         )
     }
     LazyColumn(
@@ -1533,7 +1533,7 @@ private fun ServersPanel(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "servers_title") {
-            Text("СЕРВЕРЫ", color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
+            Text(localizedText("СЕРВЕРЫ"), color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
         }
         item(key = "servers_count") {
             Text("СОХРАНЕНО: ${servers.size} · ЖИВЫХ: ${testResults.values.count { it.passed }}", color = theme.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
@@ -1544,8 +1544,8 @@ private fun ServersPanel(
                 onValueChange = { serverSearch = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                label = { Text(localizedText("Поиск сервера")) },
-                placeholder = { Text(localizedText("Название, страна, адрес, протокол")) }
+                label = { Text(localizedText(localizedText("Поиск сервера"))) },
+                placeholder = { Text(localizedText(localizedText("Название, страна, адрес, протокол"))) }
             )
         }
         item(key = "server_filters") {
@@ -1562,7 +1562,7 @@ private fun ServersPanel(
         item(key = "server_check") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onRunServerCheck, enabled = servers.isNotEmpty() && !isLoadingSubscription, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
-                    Text("ПРОВЕРИТЬ СЕРВЕРЫ", color = accentContentColor(theme.accent))
+                    Text(localizedText("ПРОВЕРИТЬ СЕРВЕРЫ"), color = accentContentColor(theme.accent))
                 }
                 val selectedIsLive = servers.firstOrNull { it.id == selectedServerId }?.let { testResults[it.id]?.passed } == true
                 Button(
@@ -1571,10 +1571,10 @@ private fun ServersPanel(
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF273039), contentColor = Color.White)
                 ) {
-                    Text(localizedText("ПУСК · ВЫБРАННЫЙ СЕРВЕР"))
+                    Text(localizedText(localizedText("ПУСК · ВЫБРАННЫЙ СЕРВЕР")))
                 }
                 if (!selectedIsLive) {
-                    Text("Выбери сервер, который прошёл проверку, чтобы запустить его вручную.", color = theme.muted, fontSize = 11.sp)
+                    Text(localizedText("Выбери сервер, который прошёл проверку, чтобы запустить его вручную."), color = theme.muted, fontSize = 11.sp)
                 }
             }
         }
@@ -1601,7 +1601,7 @@ private fun ServersPanel(
                 if (subscriptionsExpanded) {
                 Spacer(Modifier.height(6.dp))
                 if (subscriptionUrls.isEmpty()) {
-                    Text("Подписок пока нет.", color = theme.muted, fontSize = 11.sp)
+                    Text(localizedText("Подписок пока нет."), color = theme.muted, fontSize = 11.sp)
                 }
                 subscriptionUrls.forEach { url ->
                     val displayName = servers.firstOrNull { it.subscriptionId == url }?.subscriptionName
@@ -1624,7 +1624,7 @@ private fun ServersPanel(
                             )
                         }
                         TextButton(onClick = { onRefreshSubscription(url) }, enabled = !isLoadingSubscription, contentPadding = PaddingValues(horizontal = 5.dp)) {
-                            Text("ОБН.", color = theme.accent, fontSize = 9.sp)
+                            Text(localizedText("ОБН."), color = theme.accent, fontSize = 9.sp)
                         }
                         TextButton(onClick = {
                             val share = Intent(Intent.ACTION_SEND).apply {
@@ -1639,7 +1639,7 @@ private fun ServersPanel(
                             Text(if (disabled) "ВКЛ" else "ВЫКЛ", color = theme.accent, fontSize = 9.sp)
                         }
                         TextButton(onClick = { pendingSubscriptionRemoval = url }, enabled = !isLoadingSubscription, contentPadding = PaddingValues(horizontal = 5.dp)) {
-                            Text("УДАЛИТЬ", color = theme.accent, fontSize = 9.sp)
+                            Text(localizedText("УДАЛИТЬ"), color = theme.accent, fontSize = 9.sp)
                         }
                     }
                     Spacer(Modifier.height(6.dp))
@@ -1651,8 +1651,8 @@ private fun ServersPanel(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     enabled = !isLoadingSubscription,
-                    label = { Text(localizedText("Название группы")) },
-                    placeholder = { Text(localizedText("Например, Основная")) }
+                    label = { Text(localizedText(localizedText("Название группы"))) },
+                    placeholder = { Text(localizedText(localizedText("Например, Основная"))) }
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
@@ -1661,7 +1661,7 @@ private fun ServersPanel(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     enabled = !isLoadingSubscription,
-                    label = { Text(localizedText("Ссылка на подписку")) },
+                    label = { Text(localizedText(localizedText("Ссылка на подписку"))) },
                     placeholder = { Text("https://example.com/sub") }
                 )
                 Spacer(Modifier.height(8.dp))
@@ -1674,7 +1674,7 @@ private fun ServersPanel(
                     ) { Text(if (isLoadingSubscription) "ЗАГРУЗКА…" else "ДОБАВИТЬ", color = accentContentColor(theme.accent)) }
                     if (subscriptionCount > 0) {
                         OutlinedButton(onClick = onRefreshSubscriptions, enabled = !isLoadingSubscription) {
-                            Text(localizedText("ОБНОВИТЬ"))
+                            Text(localizedText(localizedText("ОБНОВИТЬ")))
                         }
                     }
                 }
@@ -1702,18 +1702,18 @@ private fun ServersPanel(
                 ) {
                     DepthIcon("globe", theme.accent, Modifier.size(58.dp))
                     Spacer(Modifier.height(14.dp))
-                    Text("Пока нет серверов", color = theme.text, fontSize = 17.sp)
+                    Text(localizedText("Пока нет серверов"), color = theme.text, fontSize = 17.sp)
                     Spacer(Modifier.height(8.dp))
-                    Text("Импортируй файл со ссылками или Base64-подпиской. Серверы сохранятся на устройстве.", color = theme.muted, fontSize = 13.sp, lineHeight = 20.sp)
+                    Text(localizedText("Импортируй файл со ссылками или Base64-подпиской. Серверы сохранятся на устройстве."), color = theme.muted, fontSize = 13.sp, lineHeight = 20.sp)
                     Spacer(Modifier.height(20.dp))
                     Button(onClick = onImport, colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
-                        Text("ИМПОРТ КОНФИГУРАЦИЙ", color = accentContentColor(theme.accent))
+                        Text(localizedText("ИМПОРТ КОНФИГУРАЦИЙ"), color = accentContentColor(theme.accent))
                     }
                 }
             }
         } else if (visibleServers.isEmpty()) {
             item(key = "servers_no_matches") {
-                Text("По этому фильтру серверов нет. Измени поиск или выбери «Все». ", color = theme.muted, fontSize = 12.sp)
+                Text(localizedText("По этому фильтру серверов нет. Измени поиск или выбери «Все». "), color = theme.muted, fontSize = 12.sp)
             }
         } else {
             groupedServers.forEach { (groupId, groupServers) ->
@@ -1773,7 +1773,7 @@ private fun ServersPanel(
                                         fontSize = 10.sp
                                     )
                                 } else {
-                                    Text("ЕЩЁ НЕ ПРОВЕРЕН", color = theme.muted, fontSize = 9.sp)
+                                    Text(localizedText("ЕЩЁ НЕ ПРОВЕРЕН"), color = theme.muted, fontSize = 9.sp)
                                 }
                             }
                         }
@@ -1782,7 +1782,7 @@ private fun ServersPanel(
             }
             item(key = "servers_import_more") {
                 Button(onClick = onImport, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
-                    Text("ДОБАВИТЬ КОНФИГУРАЦИИ", color = accentContentColor(theme.accent))
+                    Text(localizedText("ДОБАВИТЬ КОНФИГУРАЦИИ"), color = accentContentColor(theme.accent))
                 }
             }
         }
@@ -1805,14 +1805,14 @@ private fun ServiceChecksPanel(
     var error by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxWidth()) {
-        Text("СЕРВИСЫ ПРОВЕРКИ", color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
+        Text(localizedText("СЕРВИСЫ ПРОВЕРКИ"), color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(7.dp))
-        Text("Отметь сайты, которые должны открываться через VPN. Сервер пройдёт проверку, только если ответили все выбранные сервисы.", color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Text(localizedText("Отметь сайты, которые должны открываться через VPN. Сервер пройдёт проверку, только если ответили все выбранные сервисы."), color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("ВКЛЮЧЕНО: ${targets.count { it.enabled }} ИЗ ${targets.size}", color = theme.accent, fontSize = 10.sp, letterSpacing = 1.sp)
             TextButton(onClick = { onTargetsChange(targets.map { it.copy(enabled = true) }) }) {
-                Text("ВЫБРАТЬ ВСЁ", color = theme.accent, fontSize = 10.sp)
+                Text(localizedText("ВЫБРАТЬ ВСЁ"), color = theme.accent, fontSize = 10.sp)
             }
         }
         fun applyPreset(names: Set<String>) {
@@ -1822,13 +1822,13 @@ private fun ServiceChecksPanel(
         }
         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { applyPreset(setOf("Telegram", "YouTube", "ChatGPT", "Gemini")) }, modifier = Modifier.weight(1f)) { Text("БАЗОВЫЕ", fontSize = 9.sp, color = theme.accent) }
-                TextButton(onClick = { applyPreset(setOf("Яндекс Маркет", "Ozon", "Wildberries", "Avito", "Мегамаркет", "DNS", "AliExpress")) }, modifier = Modifier.weight(1f)) { Text("МАГАЗИНЫ", fontSize = 9.sp, color = theme.accent) }
-                TextButton(onClick = { applyPreset(setOf("ВКонтакте", "VK Видео", "TikTok", "Instagram", "Facebook", "X", "Reddit")) }, modifier = Modifier.weight(1f)) { Text("СОЦСЕТИ", fontSize = 9.sp, color = theme.accent) }
+                TextButton(onClick = { applyPreset(setOf("Telegram", "YouTube", "ChatGPT", "Gemini")) }, modifier = Modifier.weight(1f)) { Text(localizedText("БАЗОВЫЕ"), fontSize = 9.sp, color = theme.accent) }
+                TextButton(onClick = { applyPreset(setOf("Яндекс Маркет", "Ozon", "Wildberries", "Avito", "Мегамаркет", "DNS", "AliExpress")) }, modifier = Modifier.weight(1f)) { Text(localizedText("МАГАЗИНЫ"), fontSize = 9.sp, color = theme.accent) }
+                TextButton(onClick = { applyPreset(setOf("ВКонтакте", "VK Видео", "TikTok", "Instagram", "Facebook", "X", "Reddit")) }, modifier = Modifier.weight(1f)) { Text(localizedText("СОЦСЕТИ"), fontSize = 9.sp, color = theme.accent) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { applyPreset(setOf("YouTube", "VK Видео", "Netflix", "Spotify", "Twitch", "RuTube")) }, modifier = Modifier.weight(1f)) { Text("ВИДЕО / МУЗЫКА", fontSize = 9.sp, color = theme.accent) }
-                TextButton(onClick = { onTargetsChange(targets.map { it.copy(enabled = false) }) }, modifier = Modifier.weight(1f)) { Text("ОТКЛЮЧИТЬ ВСЁ", fontSize = 9.sp, color = theme.muted) }
+                TextButton(onClick = { applyPreset(setOf("YouTube", "VK Видео", "Netflix", "Spotify", "Twitch", "RuTube")) }, modifier = Modifier.weight(1f)) { Text(localizedText("ВИДЕО / МУЗЫКА"), fontSize = 9.sp, color = theme.accent) }
+                TextButton(onClick = { onTargetsChange(targets.map { it.copy(enabled = false) }) }, modifier = Modifier.weight(1f)) { Text(localizedText("ОТКЛЮЧИТЬ ВСЁ"), fontSize = 9.sp, color = theme.muted) }
             }
         }
         targets.forEach { target ->
@@ -1846,7 +1846,7 @@ private fun ServiceChecksPanel(
                 }
                 if (target.custom) {
                     TextButton(onClick = { onTargetsChange(targets.filterNot { it == target }) }) {
-                        Text("УДАЛИТЬ", color = theme.accent, fontSize = 9.sp)
+                        Text(localizedText("УДАЛИТЬ"), color = theme.accent, fontSize = 9.sp)
                     }
                 }
                 Switch(
@@ -1858,15 +1858,15 @@ private fun ServiceChecksPanel(
             }
         }
         Spacer(Modifier.height(14.dp))
-        Text("ДОБАВИТЬ СВОЙ САЙТ", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
+        Text(localizedText("ДОБАВИТЬ СВОЙ САЙТ"), color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
         Spacer(Modifier.height(7.dp))
         OutlinedTextField(
             value = customName,
             onValueChange = { customName = it; error = null },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text(localizedText("Название")) },
-            placeholder = { Text(localizedText("Например, мой сервис")) }
+            label = { Text(localizedText(localizedText("Название"))) },
+            placeholder = { Text(localizedText(localizedText("Например, мой сервис"))) }
         )
         Spacer(Modifier.height(7.dp))
         OutlinedTextField(
@@ -1874,7 +1874,7 @@ private fun ServiceChecksPanel(
             onValueChange = { customUrl = it; error = null },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text(localizedText("HTTPS-адрес")) },
+            label = { Text(localizedText(localizedText("HTTPS-адрес"))) },
             placeholder = { Text("https://example.com/") }
         )
         if (error != null) {
@@ -1902,17 +1902,17 @@ private fun ServiceChecksPanel(
             },
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))
-        ) { Text("ДОБАВИТЬ СЕРВИС", color = accentContentColor(theme.accent)) }
+        ) { Text(localizedText("ДОБАВИТЬ СЕРВИС"), color = accentContentColor(theme.accent)) }
         Spacer(Modifier.height(6.dp))
-        Text("Проверка отправляет HTTP GET-запрос через тестируемый сервер. Ответы 2xx–4xx считаются доступностью сайта: например, защита сайта может вернуть 403, но соединение с ним работает.", color = theme.muted, fontSize = 10.sp, lineHeight = 15.sp)
+        Text(localizedText("Проверка отправляет HTTP GET-запрос через тестируемый сервер. Ответы 2xx–4xx считаются доступностью сайта: например, защита сайта может вернуть 403, но соединение с ним работает."), color = theme.muted, fontSize = 10.sp, lineHeight = 15.sp)
     }
 }
 
 @Composable
 private fun RoutingPanel(theme: PulseTheme, mode: String, selectedPackages: Set<String>, apps: List<SplitTunnelApp>, onModeChange: (String, Set<String>) -> Unit, probeUrl: String, onProbeUrlChange: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
-        Text("МАРШРУТИЗАЦИЯ", color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
-        Text("Какие приложения направлять через VPN.", color = theme.muted, fontSize = 12.sp)
+        Text(localizedText("МАРШРУТИЗАЦИЯ"), color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
+        Text(localizedText("Какие приложения направлять через VPN."), color = theme.muted, fontSize = 12.sp)
         Spacer(Modifier.height(18.dp))
         SplitTunnelPanel(theme, mode, selectedPackages, apps, onModeChange)
         Spacer(Modifier.height(24.dp))
@@ -1934,7 +1934,7 @@ private fun SplitTunnelPanel(
     Column(Modifier.fillMaxWidth()) {
         Text("SPLIT TUNNEL", color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(6.dp))
-        Text("Выбери, какие приложения используют VPN. Изменения применятся при следующем подключении.", color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Text(localizedText("Выбери, какие приложения используют VPN. Изменения применятся при следующем подключении."), color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
         Spacer(Modifier.height(12.dp))
         listOf(
             "all" to "Все приложения через VPN",
@@ -1978,7 +1978,7 @@ private fun SplitTunnelPanel(
                 onValueChange = { search = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                label = { Text(localizedText("Найти приложение")) },
+                label = { Text(localizedText(localizedText("Найти приложение"))) },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = theme.text, unfocusedTextColor = theme.text,
                     focusedBorderColor = theme.accent, unfocusedBorderColor = theme.muted,
@@ -2030,9 +2030,9 @@ private fun ProbeTargetPanel(
     var draft by remember(url) { mutableStateOf(url) }
     var error by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxWidth()) {
-        Text("АДРЕС ПРОВЕРКИ ПИНГА", color = theme.text, fontSize = 18.sp, letterSpacing = 1.1.sp)
+        Text(localizedText("АДРЕС ПРОВЕРКИ ПИНГА"), color = theme.text, fontSize = 18.sp, letterSpacing = 1.1.sp)
         Spacer(Modifier.height(6.dp))
-        Text("Этот HTTPS-адрес проверяется через каждый сервер и участвует в расчёте задержки.", color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Text(localizedText("Этот HTTPS-адрес проверяется через каждый сервер и участвует в расчёте задержки."), color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = draft,
@@ -2061,13 +2061,13 @@ private fun ProbeTargetPanel(
                     error = null
                 }
             }, colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
-                Text(localizedText("СОХРАНИТЬ"))
+                Text(localizedText(localizedText("СОХРАНИТЬ")))
             }
             TextButton(onClick = {
                 draft = "https://www.gstatic.com/generate_204"
                 onUrlChange(draft)
                 error = null
-            }) { Text("СБРОСИТЬ", color = theme.muted) }
+            }) { Text(localizedText("СБРОСИТЬ"), color = theme.muted) }
         }
     }
 }
@@ -2110,9 +2110,9 @@ private fun ThemePanel(
             }
         }
         Spacer(Modifier.height(20.dp))
-        Text(localizedText("ОФОРМЛЕНИЕ"), color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
+        Text(localizedText(localizedText("ОФОРМЛЕНИЕ")), color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(8.dp))
-        Text("Выбери цвет интерфейса", color = theme.muted, fontSize = 13.sp)
+        Text(localizedText("Выбери цвет интерфейса"), color = theme.muted, fontSize = 13.sp)
         Spacer(Modifier.height(20.dp))
         themes.forEachIndexed { index, item ->
             Row(
@@ -2133,9 +2133,9 @@ private fun ThemePanel(
             }
         }
         Spacer(Modifier.height(18.dp))
-        Text("СВОЙ ЦВЕТ АКЦЕНТА", color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
+        Text(localizedText("СВОЙ ЦВЕТ АКЦЕНТА"), color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
         Spacer(Modifier.height(6.dp))
-        Text("Введи любой HEX-цвет — кнопки, индикаторы и подсветка плавно изменят оттенок.", color = theme.muted, fontSize = 11.sp, lineHeight = 16.sp)
+        Text(localizedText("Введи любой HEX-цвет — кнопки, индикаторы и подсветка плавно изменят оттенок."), color = theme.muted, fontSize = 11.sp, lineHeight = 16.sp)
         Spacer(Modifier.height(10.dp))
         OutlinedTextField(
             value = customAccentHex,
@@ -2166,7 +2166,7 @@ private fun ThemePanel(
             }
         }
         Spacer(Modifier.height(22.dp))
-        Text("ФОНОВОЕ ИЗОБРАЖЕНИЕ", color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
+        Text(localizedText("ФОНОВОЕ ИЗОБРАЖЕНИЕ"), color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
         Spacer(Modifier.height(6.dp))
         Text(
             if (hasWallpaper) "Своё изображение установлено. Оно сохранится после перезапуска приложения."
@@ -2179,11 +2179,11 @@ private fun ThemePanel(
         }
         if (hasWallpaper) {
             TextButton(onClick = onResetWallpaper, modifier = Modifier.fillMaxWidth()) {
-                Text("СБРОСИТЬ ФОН", color = theme.accent)
+                Text(localizedText("СБРОСИТЬ ФОН"), color = theme.accent)
             }
         }
         Spacer(Modifier.height(10.dp))
-        Text("Готовые темы можно оставить как основу и менять цвет акцента отдельно.", color = theme.muted, fontSize = 11.sp)
+        Text(localizedText("Готовые темы можно оставить как основу и менять цвет акцента отдельно."), color = theme.muted, fontSize = 11.sp)
     }
 }
 
