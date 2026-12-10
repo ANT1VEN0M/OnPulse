@@ -1571,6 +1571,7 @@ private fun SplitTunnelPanel(
 ) {
     var search by remember { mutableStateOf("") }
     var modeWarning by remember { mutableStateOf<String?>(null) }
+    var appsExpanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         Text("SPLIT TUNNEL", color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(6.dp))
@@ -1602,7 +1603,18 @@ private fun SplitTunnelPanel(
             Text(modeWarning.orEmpty(), color = Color(0xFFE0A64E), fontSize = 11.sp)
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
+        TextButton(
+            onClick = { appsExpanded = !appsExpanded },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                if (appsExpanded) "СКРЫТЬ СПИСОК ПРИЛОЖЕНИЙ" else "ВЫБРАТЬ ПРИЛОЖЕНИЯ · ${selectedPackages.size}",
+                color = theme.accent,
+                fontSize = 11.sp
+            )
+        }
+        if (appsExpanded) {
+            OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
                 modifier = Modifier.fillMaxWidth(),
@@ -1646,7 +1658,7 @@ private fun SplitTunnelPanel(
                         }
                     }
             }
-        Text("${selectedPackages.size} приложений выбрано", color = theme.accent, fontSize = 10.sp)
+        }
     }
 }
 
