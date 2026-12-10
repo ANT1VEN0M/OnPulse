@@ -92,7 +92,7 @@ internal object CrashLogCollector {
     private fun appendStatus(file: File, status: String) {
         runCatching {
             FileOutputStream(file, true).bufferedWriter(StandardCharsets.UTF_8).use {
-                it.append(status).newLine()
+                it.append(status).append('\n')
             }
         }
     }
