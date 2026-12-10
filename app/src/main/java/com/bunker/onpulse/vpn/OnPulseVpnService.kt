@@ -113,7 +113,12 @@ class OnPulseVpnService : VpnService() {
                 getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                     .remove(KEY_LAST_CONFIG)
                     .apply()
-                VpnStatus.update("Ошибка запуска: ${error.message ?: "неизвестная ошибка"}", false)
+                val failedStage = getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE)
+                    .getString("last_stage", "этап не определён") ?: "этап не определён"
+                VpnStatus.update(
+                    "Ошибка запуска · этап: $failedStage · ${error.message ?: "неизвестная ошибка"}",
+                    false
+                )
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
