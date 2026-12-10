@@ -71,7 +71,7 @@ class OnPulseVpnService : VpnService() {
             if (engineStarted) return
             try {
                 VpnStatus.update("Подготовка защищённого туннеля…", false)
-                val descriptor = Builder()
+                val builder = Builder()
                     .setSession("OnPulse")
                     .setMtu(1500)
                     .addAddress("10.111.0.1", 30)
@@ -80,7 +80,32 @@ class OnPulseVpnService : VpnService() {
                     .addRoute("::", 0)
                     .addDnsServer("1.1.1.1")
                     .addDnsServer("2606:4700:4700::1111")
-                    .establish() ?: error("Android не создал VPN-интерфейс")
+
+                // Split tunneling is applied by Android's VPN builder, so excluded
+                // apps bypass the VPN interface instead of being routed back into Xray.
+                val splitPrefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
+                val splitMode = splitPrefs.getString("split_tunnel_mode", "all") ?: "all"
+                val splitPackages = splitPrefs.getStringSet("split_tunnel_packages", emptySet())
+                    ?.filter { it.isNotBlank() }
+                    .orEmpty()
+                require(splitMode in setOf("all", "selected", "excluded")) {
+                    "Неизвестный режим маршрутизации приложений: $splitMode"
+                }
+                if (splitMode == "selected") {
+                    require(splitPackages.isNotEmpty()) {
+                        "Режим «Только выбранные приложения» включён, но список пуст. Выбери приложения в настройках маршрутизации."
+                    }
+                }
+                if (splitMode != "all") {
+                    splitPackages.forEach { packageName ->
+                        // Never silently skip a package: in selected-only mode that
+                        // could accidentally turn an empty allow-list into full VPN routing.
+                        if (splitMode == "selected") builder.addAllowedApplication(packageName)
+                        else builder.addDisallowedApplication(packageName)
+                    }
+                }
+
+                val descriptor = builder.establish() ?: error("Android не создал VPN-интерфейс")
                 tun = descriptor
                 markStage("TUN создан, fd=${descriptor.fd}")
 

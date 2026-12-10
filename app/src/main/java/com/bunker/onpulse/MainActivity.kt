@@ -84,6 +84,8 @@ private fun formatTrafficBytes(bytes: Long): String {
     return String.format(java.util.Locale.US, "%.1f %s", value, units[index])
 }
 
+private data class SplitTunnelApp(val packageName: String, val label: String)
+
 private data class PulseTheme(
     val name: String,
     val background: Color,
@@ -304,6 +306,10 @@ class MainActivity : ComponentActivity() {
     private var importMessage by mutableStateOf<String?>(null)
     private var testResults by mutableStateOf<Map<String, ServerTestResult>>(emptyMap())
     private var serviceTargets by mutableStateOf(ServiceCheckTarget.defaults)
+    private var splitTunnelMode by mutableStateOf("all")
+    private var splitTunnelPackages by mutableStateOf<Set<String>>(emptySet())
+    private var installedLauncherApps by mutableStateOf<List<SplitTunnelApp>>(emptyList())
+    private var probeUrl by mutableStateOf("https://www.gstatic.com/generate_204")
     private var customAccentHex by mutableStateOf("#E0444E")
     private var wallpaperUri by mutableStateOf<Uri?>(null)
     private var subscriptionUrls by mutableStateOf<List<String>>(emptyList())
@@ -380,6 +386,16 @@ class MainActivity : ComponentActivity() {
         customAccentHex = prefs.getString("custom_accent_hex", "#E0444E") ?: "#E0444E"
         wallpaperUri = prefs.getString("wallpaper_uri", null)?.let { runCatching { Uri.parse(it) }.getOrNull() }
         serviceTargets = loadServiceTargets(prefs)
+        splitTunnelMode = prefs.getString("split_tunnel_mode", "all") ?: "all"
+        splitTunnelPackages = prefs.getStringSet("split_tunnel_packages", emptySet())?.toSet().orEmpty()
+        probeUrl = prefs.getString("server_probe_url", "https://www.gstatic.com/generate_204") ?: "https://www.gstatic.com/generate_204"
+        installedLauncherApps = packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
+        ).mapNotNull { resolve ->
+            val info = resolve.activityInfo?.applicationInfo ?: return@mapNotNull null
+            if (info.packageName == packageName) null
+            else SplitTunnelApp(info.packageName, info.loadLabel(packageManager).toString())
+        }.distinctBy { it.packageName }.sortedBy { it.label.lowercase() }
         val savedSubscriptionUrls = prefs.getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
         subscriptionUrls = (savedSubscriptionUrls + BUNKER_MIX_URL).distinct()
         prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet()).apply()
@@ -422,6 +438,21 @@ class MainActivity : ComponentActivity() {
                     serviceTargets = updated
                     testResults = emptyMap()
                     saveServiceTargets(prefs, updated)
+                },
+                splitTunnelMode = splitTunnelMode,
+                splitTunnelPackages = splitTunnelPackages,
+                installedLauncherApps = installedLauncherApps,
+                onSplitTunnelChange = { mode, packages ->
+                    splitTunnelMode = mode
+                    splitTunnelPackages = packages
+                    prefs.edit().putString("split_tunnel_mode", mode)
+                        .putStringSet("split_tunnel_packages", packages.toSet()).apply()
+                },
+                probeUrl = probeUrl,
+                onProbeUrlChange = { value ->
+                    probeUrl = value
+                    prefs.edit().putString("server_probe_url", value).apply()
+                    testResults = emptyMap()
                 },
                 subscriptionCount = subscriptionUrls.size,
                 isLoadingSubscription = isLoadingSubscription,
@@ -737,11 +768,9 @@ class MainActivity : ComponentActivity() {
         }
         if (isTestingServers) return
         val candidates = importedServers.toList()
-        val selectedTargets = serviceTargets.filter { it.enabled }
-        if (selectedTargets.isEmpty()) {
-            VpnStatus.update("Выбери хотя бы один сервис в разделе «Ещё → Сервисы проверки»", false)
-            return
-        }
+        val configuredProbe = ServiceCheckTarget("Пинг", probeUrl, enabled = true, custom = true)
+        val selectedTargets = (serviceTargets.filter { it.enabled } + configuredProbe)
+            .distinctBy { it.url.trim().lowercase() }
         if (candidates.isEmpty()) {
             VpnStatus.update("Нет импортированных серверов", false)
             return
@@ -851,6 +880,12 @@ private fun OnPulseApp(
     testResults: Map<String, ServerTestResult>,
     serviceTargets: List<ServiceCheckTarget>,
     onServiceTargetsChange: (List<ServiceCheckTarget>) -> Unit,
+    splitTunnelMode: String,
+    splitTunnelPackages: Set<String>,
+    installedLauncherApps: List<SplitTunnelApp>,
+    onSplitTunnelChange: (String, Set<String>) -> Unit,
+    probeUrl: String,
+    onProbeUrlChange: (String) -> Unit,
     subscriptionCount: Int,
     isLoadingSubscription: Boolean,
     speedTestRunning: Boolean,
@@ -983,6 +1018,10 @@ private fun OnPulseApp(
                                             onResetWallpaper = onResetWallpaper
                                         )
                                         Spacer(Modifier.height(26.dp))
+                                        SplitTunnelPanel(theme, splitTunnelMode, splitTunnelPackages, installedLauncherApps, onSplitTunnelChange)
+                                        Spacer(Modifier.height(22.dp))
+                                        ProbeTargetPanel(theme, probeUrl, onProbeUrlChange)
+                                        Spacer(Modifier.height(22.dp))
                                         ServiceChecksPanel(theme, serviceTargets, onServiceTargetsChange)
                                     }
                                 }
@@ -1517,6 +1556,160 @@ private fun ServersPanel(
         }
     }
 }
+
+
+@Composable
+private fun SplitTunnelPanel(
+    theme: PulseTheme,
+    mode: String,
+    selectedPackages: Set<String>,
+    apps: List<SplitTunnelApp>,
+    onChange: (String, Set<String>) -> Unit
+) {
+    var search by remember { mutableStateOf("") }
+    var modeWarning by remember { mutableStateOf<String?>(null) }
+    var appsExpanded by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Text("SPLIT TUNNEL", color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
+        Spacer(Modifier.height(6.dp))
+        Text("Выбери, какие приложения используют VPN. Изменения применятся при следующем подключении.", color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Spacer(Modifier.height(12.dp))
+        listOf(
+            "all" to "Все приложения через VPN",
+            "selected" to "Только выбранные через VPN",
+            "excluded" to "Все через VPN, кроме выбранных"
+        ).forEach { (value, label) ->
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .background(theme.surface).padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(selected = mode == value, onClick = {
+                    if (value == "selected" && selectedPackages.isEmpty()) {
+                        modeWarning = "Сначала выбери хотя бы одно приложение ниже."
+                    } else {
+                        modeWarning = null
+                        onChange(value, selectedPackages)
+                    }
+                })
+                Text(label, color = theme.text, fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(5.dp))
+        }
+        if (modeWarning != null) {
+            Text(modeWarning.orEmpty(), color = Color(0xFFE0A64E), fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        TextButton(
+            onClick = { appsExpanded = !appsExpanded },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                if (appsExpanded) "СКРЫТЬ СПИСОК ПРИЛОЖЕНИЙ" else "ВЫБРАТЬ ПРИЛОЖЕНИЯ · ${selectedPackages.size}",
+                color = theme.accent,
+                fontSize = 11.sp
+            )
+        }
+        if (appsExpanded) {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Найти приложение") },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = theme.text, unfocusedTextColor = theme.text,
+                    focusedBorderColor = theme.accent, unfocusedBorderColor = theme.muted,
+                    focusedLabelColor = theme.accent, unfocusedLabelColor = theme.muted
+                )
+            )
+            Spacer(Modifier.height(8.dp))
+            Column(
+                Modifier.fillMaxWidth().heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                apps.filter { it.label.contains(search, ignoreCase = true) || it.packageName.contains(search, ignoreCase = true) }
+                    .forEach { app ->
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                                .background(theme.surface.copy(alpha = 0.9f))
+                                .clickable {
+                                    val updated = selectedPackages.toMutableSet()
+                                    if (!updated.add(app.packageName)) updated.remove(app.packageName)
+                                    onChange(mode, updated)
+                                }.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = app.packageName in selectedPackages,
+                                onCheckedChange = { checked ->
+                                    val updated = selectedPackages.toMutableSet()
+                                    if (checked) updated.add(app.packageName) else updated.remove(app.packageName)
+                                    onChange(mode, updated)
+                                }
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(app.label, color = theme.text, fontSize = 12.sp)
+                                Text(app.packageName, color = theme.muted, fontSize = 9.sp, maxLines = 1)
+                            }
+                        }
+                    }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProbeTargetPanel(
+    theme: PulseTheme,
+    url: String,
+    onUrlChange: (String) -> Unit
+) {
+    var draft by remember(url) { mutableStateOf(url) }
+    var error by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxWidth()) {
+        Text("АДРЕС ПРОВЕРКИ ПИНГА", color = theme.text, fontSize = 18.sp, letterSpacing = 1.1.sp)
+        Spacer(Modifier.height(6.dp))
+        Text("Этот HTTPS-адрес проверяется через каждый сервер и участвует в расчёте задержки.", color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it; error = null },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("HTTPS URL") },
+            placeholder = { Text("https://www.gstatic.com/generate_204") },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = theme.text, unfocusedTextColor = theme.text,
+                focusedBorderColor = theme.accent, unfocusedBorderColor = theme.muted,
+                focusedLabelColor = theme.accent, unfocusedLabelColor = theme.muted
+            )
+        )
+        if (error != null) Text(error.orEmpty(), color = Color(0xFFE05A62), fontSize = 11.sp)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                val parsed = runCatching { java.net.URL(draft.trim()) }.getOrNull()
+                if (parsed == null || parsed.protocol != "https" || parsed.host.isBlank()) {
+                    error = "Укажи корректный HTTPS-адрес"
+                } else {
+                    val normalized = parsed.toString()
+                    draft = normalized
+                    onUrlChange(normalized)
+                    error = null
+                }
+            }, colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
+                Text("СОХРАНИТЬ")
+            }
+            TextButton(onClick = {
+                draft = "https://www.gstatic.com/generate_204"
+                onUrlChange(draft)
+                error = null
+            }) { Text("СБРОСИТЬ", color = theme.muted) }
+        }
+    }
+}
+
 
 @Composable
 private fun ServiceChecksPanel(
