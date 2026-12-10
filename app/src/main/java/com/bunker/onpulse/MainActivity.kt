@@ -19,6 +19,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import com.bunker.onpulse.SubscriptionRefreshScheduler
 import com.bunker.onpulse.vpn.OnPulseVpnService
 import com.bunker.onpulse.vpn.VpnStatus
 import com.bunker.onpulse.vpn.ServerTester
@@ -419,6 +420,7 @@ class MainActivity : ComponentActivity() {
         disabledSubscriptionUrls = prefs.getStringSet("disabled_subscription_urls", emptySet())?.toSet().orEmpty()
         prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet())
             .putBoolean("subscriptions_initialized", true).apply()
+        SubscriptionRefreshScheduler.configure(this, prefs.getInt("subscription_refresh_hours", 24))
         setContent {
             val runtimeMessage by VpnStatus.message.collectAsState()
             val connected by VpnStatus.connected.collectAsState()
@@ -1578,6 +1580,7 @@ private fun ServersPanel(
     var subscriptionRenameDraft by remember { mutableStateOf("") }
     var pendingServerRemoval by remember { mutableStateOf<ServerConfig?>(null) }
     var subscriptionsExpanded by remember { mutableStateOf(false) }
+    var autoRefreshHours by remember { mutableIntStateOf(context.getSharedPreferences("onpulse_ui", android.content.Context.MODE_PRIVATE).getInt("subscription_refresh_hours", 24)) }
     var serverSearch by remember { mutableStateOf("") }
     var serverFilter by remember { mutableStateOf("Все") }
     val visibleServers = servers.filter { server ->
@@ -1735,6 +1738,17 @@ private fun ServersPanel(
                 }
                 if (subscriptionsExpanded) {
                 Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("АВТООБНОВЛЕНИЕ", color = theme.text, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Только при доступной сети · без постоянного фонового опроса", color = theme.muted, fontSize = 8.sp)
+                    }
+                    TextButton(onClick = {
+                        autoRefreshHours = when (autoRefreshHours) { 0 -> 6; 6 -> 12; 12 -> 24; else -> 0 }
+                        context.getSharedPreferences("onpulse_ui", android.content.Context.MODE_PRIVATE).edit().putInt("subscription_refresh_hours", autoRefreshHours).apply()
+                        SubscriptionRefreshScheduler.configure(context, autoRefreshHours)
+                    }) { Text(if (autoRefreshHours == 0) "ВЫКЛ" else "КАЖДЫЕ ${autoRefreshHours}Ч", color = theme.accent, fontSize = 9.sp) }
+                }
                 if (subscriptionUrls.isEmpty()) {
                     Text(localizedText("Подписок пока нет."), color = theme.muted, fontSize = 11.sp)
                 }
