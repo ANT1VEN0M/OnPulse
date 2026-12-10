@@ -229,6 +229,16 @@ object ServerTester {
             }
 
             val endpointResults = collected.values.flatten()
+            val failedEndpoints = endpointResults.filter { it.failure != null }
+            if (failedEndpoints.isNotEmpty()) {
+                val localProxyFailures = failedEndpoints.count { isLocalProxyFailure(it.failure.orEmpty()) }
+                val sample = failedEndpoints.first().failure.orEmpty().take(180)
+                DiagnosticsLog.warn(
+                    "SERVER_TESTER",
+                    "HTTP batch summary: failed=${failedEndpoints.size}/${endpointResults.size}; " +
+                        "localProxy=${localProxyFailures}; sample=$sample"
+                )
+            }
             val allFailedAtLocalProxy = endpointResults.isNotEmpty() &&
                 endpointResults.all { it.elapsedMs == null && isLocalProxyFailure(it.failure.orEmpty()) }
             if (allFailedAtLocalProxy) {
