@@ -837,6 +837,9 @@ class MainActivity : ComponentActivity() {
             return
         }
         isTestingServers = true
+        // The probe batch owns the process-wide libXray instance just like a live VPN session.
+        // Lock it before leaving the UI thread so START cannot race the scan.
+        VpnStatus.setEngineBusy(true)
         Thread {
             try {
                 VpnStatus.update("Проверка серверов: 0/${candidates.size}", false)
@@ -850,6 +853,12 @@ class MainActivity : ComponentActivity() {
                         runOnUiThread { testResults = testResults + (result.server.id to result) }
                     }
                 )
+                // ServerTester returns only after its probe Xray has been stopped.
+                // Verify native state before releasing the shared engine lock.
+                check(runCatching { !XrayEngine.isRunning() }.getOrDefault(false)) {
+                    "Проверочный Xray не подтвердил остановку. Новая проверка и подключение заблокированы."
+                }
+                VpnStatus.setEngineBusy(false)
                 runOnUiThread { testResults = passed.associateBy { it.server.id } }
                 val preferred = selectedServerId?.let { id -> passed.firstOrNull { it.server.id == id && it.passed } }
                 // Auto mode always picks the fastest passing server; manual mode keeps the user's selection.
@@ -872,6 +881,9 @@ class MainActivity : ComponentActivity() {
                     VpnStatus.update("Проверка завершена. Живых серверов: ${passed.count { it.passed }}. Выбранный сервер сохранён — нажми Пуск, если он прошёл проверку.", false)
                 }
             } catch (error: Throwable) {
+                // Keep the lock if libXray is still running or its state cannot be read.
+                val nativeStillRunning = runCatching { XrayEngine.isRunning() }.getOrDefault(true)
+                VpnStatus.setEngineBusy(nativeStillRunning)
                 VpnStatus.update("Ошибка проверки: ${error.message ?: "неизвестная ошибка"}", false)
             } finally {
                 runOnUiThread { isTestingServers = false }
