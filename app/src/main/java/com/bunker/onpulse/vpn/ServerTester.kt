@@ -80,8 +80,13 @@ object ServerTester {
         var engineRunning = false
         val executor = Executors.newFixedThreadPool(MAX_PARALLEL_REQUESTS)
         try {
-            onProgress("Подготовка проверки: ${servers.size} серверов")
+            onProgress("Серверов: ${servers.size} · Сайтов на сервер: ${targets.size}")
             val batch = XrayEngine.buildProbeBatchConfig(servers.map { it.raw })
+            val validServerCount = batch.validIndices.size
+            val totalRequests = validServerCount * targets.size
+            onProgress(
+                "Подготовлено серверов: $validServerCount/${servers.size} · HTTP-запросов: $totalRequests"
+            )
             batch.errors.forEach { (index, reason) ->
                 val result = ServerTestResult(
                     servers[index], false, Long.MAX_VALUE,
@@ -109,6 +114,7 @@ object ServerTester {
             }
 
             val collected = mutableMapOf<Int, MutableList<EndpointResult>>()
+            var completedServers = 0
             repeat(submitted) { completed ->
                 val result = runCatching { completion.take().get() }.getOrElse {
                     EndpointResult(-1, "Проверка", null, it.message ?: "Ошибка потока")
@@ -134,10 +140,14 @@ object ServerTester {
                         )
                         results.add(serverResult)
                         onServerResult(serverResult)
+                        completedServers++
                     }
                 }
                 if ((completed + 1) % 4 == 0 || completed == submitted - 1) {
-                    onProgress("Проверено запросов: ${completed + 1}/$submitted")
+                    onProgress(
+                        "Серверов готово: $completedServers/$validServerCount · " +
+                            "HTTP-запросы: ${completed + 1}/$submitted"
+                    )
                 }
             }
         } catch (error: Exception) {
