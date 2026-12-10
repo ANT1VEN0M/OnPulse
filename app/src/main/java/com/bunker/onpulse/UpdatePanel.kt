@@ -223,18 +223,18 @@ fun UpdatePanel(theme: PulseTheme) {
         colors = CardDefaults.cardColors(containerColor = theme.surface)
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text("ОБНОВЛЕНИЕ ONPULSE", color = theme.text, fontSize = 14.sp)
+            Text(localizedText("ОБНОВЛЕНИЕ ONPULSE"), color = theme.text, fontSize = 14.sp)
             Spacer(Modifier.height(6.dp))
-            Text("Проверка новых версий и установка без удаления приложения и потери настроек.", color = theme.muted, fontSize = 11.sp)
+            Text(localizedText("Проверка новых версий и установка без удаления приложения и потери настроек."), color = theme.muted, fontSize = 11.sp)
             Spacer(Modifier.height(12.dp))
             when (val current = state) {
                 UpdateState.Checking -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     CircularProgressIndicator(color = theme.accent, modifier = Modifier.padding(2.dp))
-                    Text("Проверяю обновления…", color = theme.muted, fontSize = 12.sp)
+                    Text(localizedText("Проверяю обновления…"), color = theme.muted, fontSize = 12.sp)
                 }
-                UpdateState.Current -> Text("Установлена последняя версия.", color = theme.text, fontSize = 12.sp)
+                UpdateState.Current -> Text(localizedText("Установлена последняя версия."), color = theme.text, fontSize = 12.sp)
                 is UpdateState.Available -> {
-                    Text("Доступна версия ${current.release.versionName}", color = theme.accent, fontSize = 13.sp)
+                    Text("${localizedText("Доступна версия")} ${current.release.versionName}", color = theme.accent, fontSize = 13.sp)
                     if (current.release.notes.isNotBlank()) {
                         Spacer(Modifier.height(6.dp))
                         Text(current.release.notes, color = theme.muted, fontSize = 11.sp)
@@ -242,13 +242,13 @@ fun UpdatePanel(theme: PulseTheme) {
                     Spacer(Modifier.height(10.dp))
                     Button(
                         onClick = {
-                            state = UpdateState.Downloading(current.release, "Загружаю APK…")
+                            state = UpdateState.Downloading(current.release, localizedText("Загружаю APK…"))
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = theme.accent)
-                    ) { Text("СКАЧАТЬ ОБНОВЛЕНИЕ") }
+                    ) { Text(localizedText("СКАЧАТЬ ОБНОВЛЕНИЕ")) }
                 }
                 is UpdateState.Downloading -> {
-                    Text(current.message, color = theme.muted, fontSize = 12.sp)
+                    Text(localizedRuntimeMessage(current.message), color = theme.muted, fontSize = 12.sp)
                     LaunchedEffect(current.release.versionCode) {
                         state = try {
                             val apk = withContext(Dispatchers.IO) { downloadVerifiedApk(context, current.release) }
@@ -259,21 +259,21 @@ fun UpdatePanel(theme: PulseTheme) {
                     }
                 }
                 is UpdateState.Ready -> {
-                    Text("Версия ${current.release.versionName} загружена и проверена.", color = theme.text, fontSize = 12.sp)
+                    Text("${localizedText("Версия")} ${current.release.versionName} ${localizedText("загружена и проверена.")}", color = theme.text, fontSize = 12.sp)
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = { runCatching { launchApkInstaller(context, current.apk) }.onFailure { state = UpdateState.Failed(it.message ?: "Не удалось открыть установщик") } }, colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
-                        Text("УСТАНОВИТЬ ОБНОВЛЕНИЕ")
+                        Text(localizedText("УСТАНОВИТЬ ОБНОВЛЕНИЕ"))
                     }
-                    Text("Android попросит подтвердить установку. Настройки и подписки сохраняются.", color = theme.muted, fontSize = 10.sp)
+                    Text(localizedText("Android попросит подтвердить установку. Настройки и подписки сохраняются."), color = theme.muted, fontSize = 10.sp)
                 }
                 is UpdateState.Failed -> {
-                    Text(current.message, color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
+                    Text(localizedRuntimeMessage(current.message), color = MaterialTheme.colorScheme.error, fontSize = 11.sp)
                 }
             }
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedButton(onClick = { state = UpdateState.Checking; checkRequest++ }) {
-                    Text("ПРОВЕРИТЬ ЕЩЁ РАЗ", color = theme.text)
+                    Text(localizedText("ПРОВЕРИТЬ ЕЩЁ РАЗ"), color = theme.text)
                 }
             }
         }
