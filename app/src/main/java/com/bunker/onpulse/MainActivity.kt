@@ -1380,6 +1380,8 @@ private fun ServersPanel(
     var serverSearch by remember { mutableStateOf("") }
     var serverFilter by remember { mutableStateOf("Все") }
     val visibleServers = servers.filter { server ->
+        // Disabled subscription groups are hidden from the active server list.
+        if (server.subscriptionId in disabledSubscriptionUrls) return@filter false
         val query = serverSearch.trim()
         val matchesSearch = query.isBlank() || listOf(server.name, server.address, server.protocol, server.subscriptionName.orEmpty()).any { it.contains(query, ignoreCase = true) }
         val result = testResults[server.id]
@@ -1612,20 +1614,19 @@ private fun ServersPanel(
                                 .clickable { onServerSelected(server.id) }
                                 .background(theme.surface.copy(alpha = 0.96f))
                                 .border(if (server.id == selectedServerId) 1.5.dp else 1.dp, if (server.id == selectedServerId) theme.accent else theme.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
-                                .padding(16.dp),
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            DepthIcon("server", theme.accent, Modifier.size(42.dp))
-                            Spacer(Modifier.width(12.dp))
+                            DepthIcon("server", theme.accent, Modifier.size(30.dp))
+                            Spacer(Modifier.width(8.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(server.name + if (server.id == selectedServerId) "  ✓" else "", color = theme.text, fontSize = 14.sp, maxLines = 1)
-                                Spacer(Modifier.height(4.dp))
-                                Text("${server.protocol}  •  ${server.address}:${server.port}", color = theme.muted, fontSize = 11.sp, maxLines = 1)
+                                Text(server.name + if (server.id == selectedServerId) "  ✓" else "", color = theme.text, fontSize = 12.sp, maxLines = 1)
+                                Text("${server.protocol}  •  ${server.address}:${server.port}", color = theme.muted, fontSize = 9.sp, maxLines = 1)
                                 val result = testResults[server.id]
                                 if (result != null) {
                                     Spacer(Modifier.height(4.dp))
                                     Text(
-                                        if (result.averageMs == Long.MAX_VALUE) "НЕДОСТУПЕН" else "${result.averageMs} мс",
+                                        if (result.averageMs == Long.MAX_VALUE) "НЕДОСТУПЕН" else "${result.averageMs} мс · ${result.detail}",
                                         color = if (result.passed) Color(0xFF3FA879) else theme.accent,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold
