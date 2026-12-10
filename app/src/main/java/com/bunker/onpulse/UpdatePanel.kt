@@ -45,7 +45,7 @@ import java.net.URL
 import java.security.MessageDigest
 
 private const val ONPULSE_UPDATE_MANIFEST =
-    "https://raw.githubusercontent.com/ANT1VEN0M/OnPulse-Releases/main/version.json"
+    "https://raw.githubusercontent.com/ANT1VEN0M/OnPulse/main/version.json"
 
 private data class OnPulseRelease(
     val versionName: String,
@@ -101,7 +101,7 @@ private fun fetchReleaseManifest(): OnPulseRelease {
             val url = json.getString("downloadUrl").trim()
             val hash = json.getString("sha256").trim().lowercase()
             require(version.isNotBlank() && code > 0) { "Некорректная версия в манифесте" }
-            require(url.startsWith("https://github.com/ANT1VEN0M/OnPulse-Releases/releases/download/")) { "APK должен загружаться из официального канала OnPulse" }
+            require(url.startsWith("https://github.com/ANT1VEN0M/OnPulse/releases/download/")) { "APK должен загружаться из официального канала OnPulse" }
             require(hash.matches(Regex("[a-f0-9]{64}"))) { "В манифесте отсутствует корректная SHA-256 сумма APK" }
             return OnPulseRelease(version, code, url, hash, json.optString("releaseNotes", ""))
         } catch (e: Exception) {
