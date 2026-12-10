@@ -6,6 +6,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 val LocalAppLanguage = staticCompositionLocalOf { "ru" }
 
 private val english = mapOf(
+    "Пользовательский фон" to "Custom background",
     "Разрешить работу в фоне?" to "Allow background activity?",
     "Чтобы VPN не отключался в фоне и после блокировки экрана, Android может ограничивать OnPulse. Рекомендуем разрешить работу без ограничений батареи. Это немного увеличит расход аккумулятора." to "Android may restrict OnPulse in the background or when the screen is locked. Allow unrestricted battery use to help keep the VPN connected. This may slightly increase battery usage.",
     "НАСТРОИТЬ" to "SET UP", "ПОЗЖЕ" to "LATER",
@@ -79,6 +80,7 @@ private val english = mapOf(
 )
 
 private val german = mapOf(
+    "Пользовательский фон" to "Benutzerdefinierter Hintergrund",
     "Разрешить работу в фоне?" to "Hintergrundaktivität erlauben?",
     "Чтобы VPN не отключался в фоне и после блокировки экрана, Android может ограничивать OnPulse. Рекомендуем разрешить работу без ограничений батареи. Это немного увеличит расход аккумулятора." to "Android kann OnPulse im Hintergrund oder bei gesperrtem Bildschirm einschränken. Erlaube uneingeschränkte Akkunutzung, damit die VPN-Verbindung bestehen bleibt. Dadurch kann der Akkuverbrauch leicht steigen.",
     "НАСТРОИТЬ" to "EINSTELLEN", "ПОЗЖЕ" to "SPÄTER",
@@ -152,6 +154,7 @@ private val german = mapOf(
 )
 
 private val turkish = mapOf(
+    "Пользовательский фон" to "Özel arka plan",
     "Разрешить работу в фоне?" to "Arka planda çalışmaya izin verilsin mi?",
     "Чтобы VPN не отключался в фоне и после блокировки экрана, Android может ограничивать OnPulse. Рекомендуем разрешить работу без ограничений батареи. Это немного увеличит расход аккумулятора." to "Android, ekran kilitliyken veya uygulama arka plandayken OnPulse'u kısıtlayabilir. VPN bağlantısının sürmesi için pil kullanımını kısıtlamamayı öneriyoruz. Pil tüketimi biraz artabilir.",
     "НАСТРОИТЬ" to "AYARLA", "ПОЗЖЕ" to "SONRA",
@@ -468,6 +471,145 @@ fun localizedRuntimeMessage(source: String): String {
         )
     }
     runtimeTranslations[source]?.let { return it }
+    val commonStatus = when (language) {
+        "en" -> mapOf(
+            "Разрешение VPN не выдано" to "VPN permission was not granted",
+            "Логи скопированы. Теперь просто вставь их сюда в чат." to "Logs copied. Paste them here in the chat.",
+            "Дождись завершения проверки серверов" to "Wait for the server check to finish",
+            "Нет импортированных серверов" to "No imported servers",
+            "Проверка не вернула результатов" to "The check returned no results",
+            "Выбери хотя бы один сервис в разделе «Ещё → Сервисы проверки»" to "Choose at least one service in More → Check services",
+            "Сначала отключи VPN — проверка серверов временно использует отдельный Xray-процесс." to "Disconnect the VPN first — server checks temporarily use a separate Xray process.",
+            "Xray ещё запускается или не подтвердил остановку. Проверка заблокирована, чтобы не пометить все серверы мёртвыми." to "Xray is still starting or has not confirmed shutdown. The check is blocked to avoid marking all servers as dead.",
+            "Проверка серверов: 0/" to "Server check: 0/",
+            "Проверка завершена. Живых серверов: " to "Check complete. Live servers: ",
+            "Сервер: " to "Server: ",
+            "Не удалось прочитать файл" to "Could not read the file",
+            "Не нашёл поддерживаемых ссылок. Нужны VLESS, VMess, Trojan, Shadowsocks или Base64-подписка." to "No supported links found. VLESS, VMess, Trojan, Shadowsocks or Base64 subscriptions are supported.",
+            "Логи скопированы. Теперь просто вставь их сюда в чат." to "Logs copied. Paste them here in the chat.",
+            "Подписка превышает лимит 5 МБ" to "Subscription exceeds the 5 MB limit",
+            "Укажи ссылку подписки с https:// или http://" to "Enter a subscription URL starting with https:// or http://",
+            "Подписка загружена, но поддерживаемых конфигураций не найдено." to "Subscription downloaded, but no supported configurations were found.",
+            "Подписка включена." to "Subscription enabled.",
+            "Отключи VPN перед удалением подписки." to "Disconnect the VPN before deleting a subscription.",
+            "Подписка удалена вместе с её серверами." to "Subscription and its servers deleted.",
+            "Такой сервис уже добавлен." to "This service has already been added.",
+            "Нужна корректная HTTPS-ссылка." to "A valid HTTPS URL is required.",
+            "Можно добавить не более 30 собственных сервисов." to "You can add up to 30 custom services.",
+            "Укажи название до 32 символов." to "Enter a name of up to 32 characters."
+        )
+        "de" -> mapOf(
+            "Разрешение VPN не выдано" to "VPN-Berechtigung wurde nicht erteilt",
+            "Логи скопированы. Теперь просто вставь их сюда в чат." to "Protokolle kopiert. Füge sie hier im Chat ein.",
+            "Дождись завершения проверки серверов" to "Warte, bis die Serverprüfung abgeschlossen ist",
+            "Нет импортированных серверов" to "Keine Server importiert",
+            "Проверка не вернула результатов" to "Die Prüfung hat keine Ergebnisse geliefert",
+            "Выбери хотя бы один сервис в разделе «Ещё → Сервисы проверки»" to "Wähle mindestens einen Dienst unter Mehr → Prüfdienste aus",
+            "Сначала отключи VPN — проверка серверов временно использует отдельный Xray-процесс." to "Trenne zuerst das VPN — die Serverprüfung verwendet vorübergehend einen separaten Xray-Prozess.",
+            "Xray ещё запускается или не подтвердил остановку. Проверка заблокирована, чтобы не пометить все серверы мёртвыми." to "Xray startet noch oder hat das Beenden nicht bestätigt. Die Prüfung ist gesperrt, damit nicht alle Server als ausgefallen markiert werden.",
+            "Проверка серверов: 0/" to "Serverprüfung: 0/",
+            "Проверка завершена. Живых серверов: " to "Prüfung abgeschlossen. Aktive Server: ",
+            "Сервер: " to "Server: ",
+            "Не удалось прочитать файл" to "Datei konnte nicht gelesen werden",
+            "Не нашёл поддерживаемых ссылок. Нужны VLESS, VMess, Trojan, Shadowsocks или Base64-подписка." to "Keine unterstützten Links gefunden. Unterstützt werden VLESS, VMess, Trojan, Shadowsocks oder Base64-Abonnements.",
+            "Логи скопированы. Теперь просто вставь их сюда в чат." to "Protokolle kopiert. Füge sie hier im Chat ein.",
+            "Подписка превышает лимит 5 МБ" to "Abonnement überschreitet das Limit von 5 MB",
+            "Укажи ссылку подписки с https:// или http://" to "Gib eine Abonnement-URL mit https:// oder http:// ein",
+            "Подписка загружена, но поддерживаемых конфигураций не найдено." to "Abonnement geladen, aber keine unterstützten Konfigurationen gefunden.",
+            "Подписка включена." to "Abonnement aktiviert.",
+            "Отключи VPN перед удалением подписки." to "Trenne das VPN, bevor du ein Abonnement löschst.",
+            "Подписка удалена вместе с её серверами." to "Abonnement und zugehörige Server gelöscht.",
+            "Такой сервис уже добавлен." to "Dieser Dienst wurde bereits hinzugefügt.",
+            "Нужна корректная HTTPS-ссылка." to "Eine gültige HTTPS-URL ist erforderlich.",
+            "Можно добавить не более 30 собственных сервисов." to "Du kannst bis zu 30 eigene Dienste hinzufügen.",
+            "Укажи название до 32 символов." to "Gib einen Namen mit höchstens 32 Zeichen ein."
+        )
+        else -> mapOf(
+            "Разрешение VPN не выдано" to "VPN izni verilmedi",
+            "Логи скопированы. Теперь просто вставь их сюда в чат." to "Günlükler kopyalandı. Buraya sohbete yapıştır.",
+            "Дождись завершения проверки серверов" to "Sunucu kontrolünün bitmesini bekle",
+            "Нет импортированных серверов" to "İçe aktarılmış sunucu yok",
+            "Проверка не вернула результатов" to "Kontrol sonuç döndürmedi",
+            "Выбери хотя бы один сервис в разделе «Ещё → Сервисы проверки»" to "Daha Fazla → Kontrol Hizmetleri bölümünden en az bir hizmet seç",
+            "Сначала отключи VPN — проверка серверов временно использует отдельный Xray-процесс." to "Önce VPN bağlantısını kes — sunucu kontrolü geçici olarak ayrı bir Xray işlemi kullanır.",
+            "Xray ещё запускается или не подтвердил остановку. Проверка заблокирована, чтобы не пометить все серверы мёртвыми." to "Xray hâlâ başlatılıyor veya durduğunu doğrulamadı. Tüm sunucuların bozuk işaretlenmesini önlemek için kontrol engellendi.",
+            "Проверка серверов: 0/" to "Sunucu kontrolü: 0/",
+            "Проверка завершена. Живых серверов: " to "Kontrol tamamlandı. Çalışan sunucular: ",
+            "Сервер: " to "Sunucu: ",
+            "Не удалось прочитать файл" to "Dosya okunamadı",
+            "Не нашёл поддерживаемых ссылок. Нужны VLESS, VMess, Trojan, Shadowsocks или Base64-подписка." to "Desteklenen bağlantı bulunamadı. VLESS, VMess, Trojan, Shadowsocks veya Base64 abonelikleri desteklenir.",
+            "Логи скопированы. Теперь просто вставь их сюда в чат." to "Günlükler kopyalandı. Buraya sohbete yapıştır.",
+            "Подписка превышает лимит 5 МБ" to "Abonelik 5 MB sınırını aşıyor",
+            "Укажи ссылку подписки с https:// или http://" to "https:// veya http:// ile başlayan bir abonelik bağlantısı gir",
+            "Подписка загружена, но поддерживаемых конфигураций не найдено." to "Abonelik indirildi ancak desteklenen yapılandırma bulunamadı.",
+            "Подписка включена." to "Abonelik etkinleştirildi.",
+            "Отключи VPN перед удалением подписки." to "Aboneliği silmeden önce VPN bağlantısını kes.",
+            "Подписка удалена вместе с её серверами." to "Abonelik ve sunucuları silindi.",
+            "Такой сервис уже добавлен." to "Bu hizmet zaten eklendi.",
+            "Нужна корректная HTTPS-ссылка." to "Geçerli bir HTTPS bağlantısı gerekli.",
+            "Можно добавить не более 30 собственных сервисов." to "En fazla 30 özel hizmet ekleyebilirsin.",
+            "Укажи название до 32 символов." to "32 karakteri aşmayan bir ad gir."
+        )
+    }
+    commonStatus[source]?.let { return it }
+    if (source.startsWith("Добавлено серверов: ")) {
+        val prefix = when (language) { "en" -> "Servers added: "; "de" -> "Server hinzugefügt: "; else -> "Eklenen sunucu: " }
+        return source.replace("Добавлено серверов: ", prefix).replace("Всего:", when (language) { "en" -> "Total:"; "de" -> "Gesamt:"; else -> "Toplam:" })
+    }
+    if (source.startsWith("Ошибка импорта: ")) {
+        val prefix = when (language) { "en" -> "Import error: "; "de" -> "Importfehler: "; else -> "İçe aktarma hatası: " }
+        return source.replace("Ошибка импорта: ", prefix)
+    }
+    if (source.startsWith("HTTP ") && source.contains(" при загрузке подписки")) {
+        val suffix = when (language) { "en" -> " while downloading subscription"; "de" -> " beim Laden des Abonnements"; else -> " abonelik indirilirken" }
+        return source.replace(" при загрузке подписки", suffix)
+    }
+    if (source.startsWith("Не удалось загрузить подписку после 2 попыток: ")) {
+        val prefix = when (language) { "en" -> "Could not download subscription after 2 attempts: "; "de" -> "Abonnement konnte nach 2 Versuchen nicht geladen werden: "; else -> "Abonelik 2 denemeden sonra indirilemedi: " }
+        return source.replace("Не удалось загрузить подписку после 2 попыток: ", prefix)
+    }
+    if (source.startsWith("Подписка добавлена: +")) {
+        val prefix = when (language) { "en" -> "Subscription added: +"; "de" -> "Abonnement hinzugefügt: +"; else -> "Abonelik eklendi: +" }
+        return source.replace("Подписка добавлена: +", prefix).replace(" серверов. Всего: ", when (language) { "en" -> " servers. Total: "; "de" -> " Server. Gesamt: "; else -> " sunucu. Toplam: " })
+    }
+    if (source.startsWith("Ошибка загрузки подписки: ")) {
+        val prefix = when (language) { "en" -> "Subscription download error: "; "de" -> "Fehler beim Laden des Abonnements: "; else -> "Abonelik indirme hatası: " }
+        return source.replace("Ошибка загрузки подписки: ", prefix)
+    }
+    if (source.startsWith("Подписка отключена: ")) {
+        val prefix = when (language) { "en" -> "Subscription disabled: "; "de" -> "Abonnement deaktiviert: "; else -> "Abonelik devre dışı: " }
+        return source.replace("Подписка отключена: ", prefix).replace("её серверы исключены из проверки и авто-выбора.", when (language) { "en" -> "its servers are excluded from checks and auto-select."; "de" -> "ihre Server sind von Prüfungen und der automatischen Auswahl ausgeschlossen."; else -> "sunucuları kontrolden ve otomatik seçimden çıkarıldı." })
+    }
+    if (source.startsWith("Подписок обновлено: ")) {
+        val prefix = when (language) { "en" -> "Subscriptions updated: "; "de" -> "Abonnements aktualisiert: "; else -> "Güncellenen abonelik: " }
+        return source.replace("Подписок обновлено: ", prefix).replace("Серверов:", when (language) { "en" -> "Servers:"; "de" -> "Server:"; else -> "Sunucular:" }).replace("Ошибки:", when (language) { "en" -> "Errors:"; "de" -> "Fehler:"; else -> "Hatalar:" })
+    }
+    if (source.startsWith("Ошибка теста: ")) {
+        val prefix = when (language) { "en" -> "Test error: "; "de" -> "Testfehler: "; else -> "Test hatası: " }
+        return source.replace("Ошибка теста: ", prefix)
+    }
+    if (source.startsWith("Удалено недоступных серверов: ")) {
+        val prefix = when (language) { "en" -> "Unavailable servers removed: "; "de" -> "Nicht erreichbare Server entfernt: "; else -> "Kullanılamayan sunucular silindi: " }
+        return source.replace("Удалено недоступных серверов: ", prefix)
+    }
+    if (source.startsWith("Такой сервис уже добавлен.")) return when (language) { "en" -> "This service has already been added."; "de" -> "Dieser Dienst wurde bereits hinzugefügt."; else -> "Bu hizmet zaten eklendi." }
+    if (source.startsWith("Нет прошедших серверов (")) {
+        val prefix = when (language) { "en" -> "No servers passed ("; "de" -> "Keine Server bestanden ("; else -> "Hiçbir sunucu testi geçemedi (" }
+        return source.replace("Нет прошедших серверов (", prefix).replace("Причина:", when (language) { "en" -> "Reason:"; "de" -> "Grund:"; else -> "Neden:" })
+    }
+    if (source.startsWith("Ошибка проверки: ")) {
+        val prefix = when (language) { "en" -> "Check error: "; "de" -> "Prüffehler: "; else -> "Kontrol hatası: " }
+        return source.replace("Ошибка проверки: ", prefix)
+    }
+    if (source.startsWith("Проверка завершена. Живых серверов: ")) {
+        val prefix = when (language) { "en" -> "Check complete. Live servers: "; "de" -> "Prüfung abgeschlossen. Aktive Server: "; else -> "Kontrol tamamlandı. Çalışan sunucular: " }
+        return source.replace("Проверка завершена. Живых серверов: ", prefix)
+            .replace("Выбранный сервер сохранён — нажми Пуск, если он прошёл проверку.", when (language) { "en" -> "Selected server saved — tap Connect if it passed the check."; "de" -> "Ausgewählter Server gespeichert — tippe auf Verbinden, wenn er die Prüfung bestanden hat."; else -> "Seçilen sunucu kaydedildi — kontrolü geçtiyse Bağlan'a dokun." })
+    }
+    if (source.startsWith("Сервер: ") && source.contains("Подключение…")) {
+        val prefix = when (language) { "en" -> "Server: "; "de" -> "Server: "; else -> "Sunucu: " }
+        return source.replace("Сервер: ", prefix).replace("Подключение…", when (language) { "en" -> "Connecting…"; "de" -> "Verbindung wird hergestellt…"; else -> "Bağlanıyor…" })
+    }
     if (source.startsWith("Ошибка libXray: ")) {
         val prefix = when (language) { "en" -> "libXray error: "; "de" -> "libXray-Fehler: "; else -> "libXray hatası: " }
         return source.replace("Ошибка libXray: ", prefix)
