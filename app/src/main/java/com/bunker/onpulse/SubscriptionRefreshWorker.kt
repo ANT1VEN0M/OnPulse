@@ -1,6 +1,8 @@
 package com.bunker.onpulse
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -50,7 +52,7 @@ class SubscriptionRefreshWorker(
 
         // The app already refreshes feeds on launch. Avoid competing with a user
         // session or touching saved nodes while the VPN tunnel is active.
-        if (isAppForeground() ||
+        if (isAppForeground() || isSystemVpnActive() ||
             runCatching { VpnStatus.connected.value || VpnStatus.engineBusy.value }.getOrDefault(true)
         ) {
             return Result.success()
@@ -132,6 +134,18 @@ class SubscriptionRefreshWorker(
         }
         return Result.success()
     }
+
+    /**
+     * VpnStatus is process-local and may still be false after Android recreates
+     * the app process while the system VPN service remains active. Consult the
+     * active network as a second guard so a background refresh never races a
+     * live tunnel or replaces its saved server list.
+     */
+    private fun isSystemVpnActive(): Boolean = runCatching {
+        val manager = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return@runCatching false
+        manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+    }.getOrDefault(true)
 
     private fun isAppForeground(): Boolean {
         val manager = applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
