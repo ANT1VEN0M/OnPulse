@@ -37,7 +37,7 @@ internal object DiagnosticsLog {
         val safeTag = tag.replace(Regex("[^A-Za-z0-9_.-]"), "_").take(32)
         val safeMessage = message
             .replace(Regex("(?i)(vless|vmess|trojan|ss)://\\S+"), "<profile-redacted>")
-            .replace(Regex("(?i)(password|passwd|token|secret|uuid)=?[: ]+[^ ,;]+"), "$1=<redacted>")
+            .replace(Regex("(?i)(password|passwd|token|secret|uuid)=?[: ]+[^ ,;]+")) { match -> "${match.groupValues[1]}=<redacted>" }
             .take(1400)
         val line = "${formatter.get().format(Date())} [$level] [$safeTag] $safeMessage"
         synchronized(lock) {
@@ -75,7 +75,7 @@ internal object DiagnosticsLog {
         synchronized(lock) {
             memory.clear()
             runCatching { File(context.applicationContext.filesDir, FILE_NAME).delete() }
-            record("APP", "Diagnostic journal cleared by user")
+            record("APP", "I", "Diagnostic journal cleared by user")
         }
     }
 }
