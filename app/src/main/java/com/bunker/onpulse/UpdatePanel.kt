@@ -1,6 +1,5 @@
 package com.bunker.onpulse
 
-import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -102,7 +101,7 @@ private fun fetchReleaseManifest(): OnPulseRelease {
             val url = json.getString("downloadUrl").trim()
             val hash = json.getString("sha256").trim().lowercase()
             require(version.isNotBlank() && code > 0) { "Некорректная версия в манифесте" }
-            require(url.startsWith("https://")) { "Ссылка на APK должна использовать HTTPS" }
+            require(url.startsWith("https://github.com/ANT1VEN0M/OnPulse-Releases/releases/download/")) { "APK должен загружаться из официального канала OnPulse" }
             require(hash.matches(Regex("[a-f0-9]{64}"))) { "В манифесте отсутствует корректная SHA-256 сумма APK" }
             return OnPulseRelease(version, code, url, hash, json.optString("releaseNotes", ""))
         } catch (e: Exception) {
