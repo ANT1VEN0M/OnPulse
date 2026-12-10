@@ -1250,7 +1250,7 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             Text(localizedText("СЕРВЕР ВЫХОДА"), color = theme.muted, fontSize = 9.sp, letterSpacing = 1.6.sp)
             Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(selectedServer?.name ?: "Сервер не выбран", color = theme.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
+                Text(selectedServer?.name ?: localizedText("Сервер не выбран"), color = theme.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
                 Text(testResult?.takeIf { it.passed }?.let { "${it.averageMs} мс" } ?: "— ms", color = if (testResult?.passed == true) Color(0xFF3FA879) else theme.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
             }
         }
@@ -1326,11 +1326,11 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
                     transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
                     label = "connection-status-label"
                 ) { label ->
-                    Text(label, color = connectionColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp)
+                    Text(localizedText(label), color = connectionColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp)
                 }
                 Spacer(Modifier.height(5.dp))
                 Text(
-                    when { connected -> "ЗАЩИТА АКТИВНА"; checking -> "ПОИСК СТАБИЛЬНОГО СЕРВЕРА"; starting -> "УСТАНАВЛИВАЕМ ТУННЕЛЬ"; else -> "НАЖМИ ДЛЯ ПОДКЛЮЧЕНИЯ" },
+                    localizedText(when { connected -> "ЗАЩИТА АКТИВНА"; checking -> "ПОИСК СТАБИЛЬНОГО СЕРВЕРА"; starting -> "УСТАНАВЛИВАЕМ ТУННЕЛЬ"; else -> "НАЖМИ ДЛЯ ПОДКЛЮЧЕНИЯ" }),
                     color = theme.muted,
                     fontSize = 8.sp,
                     letterSpacing = 0.9.sp
@@ -1402,13 +1402,9 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
                     Text(localizedText("ЗАЩИЩЁННЫЙ ТУННЕЛЬ ПОДНЯТ"), color = Color(0xFF72E5A5), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
                 }
                 Spacer(Modifier.height(7.dp))
-                Text(selectedServer?.name ?: "Активный сервер", color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Text(selectedServer?.name ?: localizedText("Активный сервер"), color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Spacer(Modifier.height(3.dp))
-                val routingDescription = when (splitTunnelMode) {
-                    "selected" -> "Маршрут: только ${splitTunnelPackages.size} выбранных приложений"
-                    "excluded" -> "Маршрут: все приложения, кроме ${splitTunnelPackages.size} исключённых"
-                    else -> "Маршрут: все приложения через VPN"
-                }
+                val routingDescription = localizedRuntimeRoute(splitTunnelMode, splitTunnelPackages.size)
                 Text("Xray · Android VPN · $routingDescription", color = Color(0xFFB5D9C5), fontSize = 10.sp, lineHeight = 14.sp)
             }
         }
@@ -1447,7 +1443,7 @@ private fun SpeedTestPanel(
                 SpeedMetric("UPLOAD", result?.let { String.format(java.util.Locale.US, "%.1f", it.uploadMbps) + " Mbps" } ?: "—", theme)
             }
             Spacer(Modifier.height(20.dp))
-            Text(status, color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+            Text(localizedRuntimeMessage(status), color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
             Spacer(Modifier.height(16.dp))
             Button(
                 onClick = onRun,
@@ -1455,7 +1451,7 @@ private fun SpeedTestPanel(
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))
             ) {
-                Text(if (running) "ИДЁТ ТЕСТ…" else "ЗАПУСТИТЬ SPEED TEST", color = accentContentColor(theme.accent))
+                Text(localizedText(if (running) "ИДЁТ ТЕСТ…" else "ЗАПУСТИТЬ SPEED TEST"), color = accentContentColor(theme.accent))
             }
             if (!connected) {
                 Spacer(Modifier.height(8.dp))
@@ -1572,7 +1568,7 @@ private fun ServersPanel(
             Text(localizedText("СЕРВЕРЫ"), color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
         }
         item(key = "servers_count") {
-            Text("СОХРАНЕНО: ${servers.size} · ЖИВЫХ: ${testResults.values.count { it.passed }}", color = theme.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
+            Text(localizedRuntimeServerCount(servers.size, testResults.values.count { it.passed }), color = theme.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
         }
         item(key = "server_search") {
             OutlinedTextField(
@@ -1590,7 +1586,7 @@ private fun ServersPanel(
                     FilterChip(
                         selected = serverFilter == filter,
                         onClick = { serverFilter = filter },
-                        label = { Text(filter, fontSize = 10.sp) }
+                        label = { Text(localizedText(filter), fontSize = 10.sp) }
                     )
                 }
             }
@@ -1626,9 +1622,9 @@ private fun ServersPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("ПОДПИСКИ · $subscriptionCount", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
+                        Text("${localizedText("ПОДПИСКИ")} · $subscriptionCount", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
                         Text(
-                            if (subscriptionsExpanded) "Свернуть управление" else "Управление источниками",
+                            localizedText(if (subscriptionsExpanded) "Свернуть управление" else "Управление источниками"),
                             color = theme.muted, fontSize = 9.sp
                         )
                     }
@@ -1707,7 +1703,7 @@ private fun ServersPanel(
                         enabled = subscriptionUrl.isNotBlank() && !isLoadingSubscription,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))
-                    ) { Text(if (isLoadingSubscription) "ЗАГРУЗКА…" else "ДОБАВИТЬ", color = accentContentColor(theme.accent)) }
+                    ) { Text(localizedText(if (isLoadingSubscription) "ЗАГРУЗКА…" else "ДОБАВИТЬ"), color = accentContentColor(theme.accent)) }
                     if (subscriptionCount > 0) {
                         OutlinedButton(onClick = onRefreshSubscriptions, enabled = !isLoadingSubscription) {
                             Text(localizedText("ОБНОВИТЬ"))
@@ -1843,7 +1839,7 @@ private fun ServiceChecksPanel(
     Column(Modifier.fillMaxWidth()) {
         Text(localizedText("СЕРВИСЫ ПРОВЕРКИ"), color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(7.dp))
-        Text(localizedText("Отметь сайты, которые должны открываться через VPN. Сервер пройдёт проверку, только если ответили все выбранные сервисы."), color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Text(localizedText("Выбери сайты для проверки через VPN. Сервер считается доступным, если отвечает хотя бы один выбранный сервис."), color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("ВКЛЮЧЕНО: ${targets.count { it.enabled }} ИЗ ${targets.size}", color = theme.accent, fontSize = 10.sp, letterSpacing = 1.sp)
