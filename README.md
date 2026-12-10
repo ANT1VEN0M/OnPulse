@@ -1,26 +1,53 @@
 # OnPulse
 
-**Independent Android VPN client by Bunker.**
+**Android VPN-клиент экосистемы Бункера.** Kotlin · Jetpack Compose · Xray Core.
 
-OnPulse is a clean-room Android client project. GreatFireVPN APK research is used only as a feature/architecture reference; no decompiled proprietary code, assets, keys, endpoints, or binaries are copied into this repository.
+OnPulse — отдельный Android-клиент с собственной реализацией интерфейса и интеграцией Xray. Проект не копирует декомпилированный проприетарный код, ключи, ресурсы или бинарные файлы сторонних приложений.
 
-## Current status
-- [x] Private repository initialized
-- [x] Android/Kotlin/Jetpack Compose scaffold
-- [ ] VPN service and permission flow
-- [ ] Xray engine integration (license-compatible upstream)
-- [ ] Subscription import and server list
-- [ ] Connectivity diagnostics
-- [ ] CI release APK
+## Возможности текущей версии
 
-## Build
-Open with Android Studio or run `gradle assembleDebug`.
+- Импорт конфигураций и подписок, включая встроенную подписку **Bunker MIX**.
+- Список серверов, поиск, фильтры по состоянию и выбор сервера.
+- Автоматический выбор лучшего узла по результатам проверки.
+- Настраиваемые проверки сервисов: Telegram, YouTube, ChatGPT, Gemini и дополнительные пользовательские URL.
+- Проверка серверов через HTTP-запросы к выбранным целям.
+- Замер скорости через VPN.
+- Сохранение состояния VPN и восстановление после завершения процесса Android.
+- Фоновый контроль состояния Xray с уведомлением о сбое движка.
+- Диагностический отчёт после аварийного завершения приложения.
+- Четыре встроенные темы, пользовательский HEX-цвет акцента и собственные обои.
+- Анимированная кнопка подключения и переходы между разделами.
 
-Package: `com.bunker.onpulse`
-Min Android: 8.0 (API 26)
+## Текущие ограничения
 
+- Автоматический переход на другой сервер при отказе текущего узла ещё не реализован.
+- Фоновый watchdog проверяет состояние процесса Xray, но не выполняет сетевые пробы и не перезапускает движок самостоятельно.
+- Публичный встроенный APK-обновлятор пока не включён.
+- Успешная сборка CI не заменяет проверку на реальном устройстве.
 
-## Crash diagnostics
-- The app captures a bounded, filtered logcat stream for its own process while running.
-- After a process crash, the next launch attaches the last captured Go/Xray-related lines to the in-app crash report.
-- Android may restrict logcat access; the report records capture errors when access is unavailable.
+## Сборка
+
+Открой проект в Android Studio или выполни:
+
+```bash
+./gradlew assembleDebug
+```
+
+- **Package:** `com.bunker.onpulse`
+- **Минимальная Android:** 8.0 (API 26)
+- **Технологии:** Kotlin, Jetpack Compose, Android VpnService, Xray Core
+- **CI:** [GitHub Actions](https://github.com/ANT1VEN0M/OnPulse/actions)
+- **Изменения:** [Pull requests](https://github.com/ANT1VEN0M/OnPulse/pulls)
+
+## Проекты Бункера
+
+- [BunkerVPN для Android](https://github.com/ANT1VEN0M/BunkerVPN)
+- [BunkerVPN для Windows](https://github.com/ANT1VEN0M/BunkerVPN-Windows)
+- [Bunker Parser](https://github.com/ANT1VEN0M/BunkerParser)
+- [Bunker URL Test](https://github.com/ANT1VEN0M/Bunker-Url-Test)
+- [Bunker Auto-Engine и портал подписок](https://github.com/ANT1VEN0M/Bunker-Auto-Engine)
+- [Канал Бункера](https://t.me/BUNKER_KOTA) · [Сообщество](https://t.me/BUNKER_K0TA)
+
+## Диагностика сбоев
+
+Приложение сохраняет ограниченный отфильтрованный поток логов собственного процесса. После аварийного завершения следующий запуск может приложить последние строки, связанные с Go/Xray, к диагностическому отчёту. Android может ограничивать доступ к logcat; в таком случае ошибка доступа также отражается в отчёте.
