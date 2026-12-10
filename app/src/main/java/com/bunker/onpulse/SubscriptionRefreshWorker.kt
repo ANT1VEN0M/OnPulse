@@ -99,7 +99,7 @@ class SubscriptionRefreshWorker(
 
                 val oldName = oldServers.firstOrNull { it.subscriptionId == url }?.subscriptionName
                 val name = overrides[url] ?: oldName
-                    ?: if (url == BUNKER_MIX_URL) "🔀 Бункер MIX"
+                    ?: if (url.contains("hub.mos.ru/akelladejavu/bunker")) "🔀 Бункер MIX"
                     else runCatching { URL(url).host }.getOrDefault("Подписка")
                 val parsed = ServerConfigParser.parse(body)
                 if (parsed.isNotEmpty()) {
