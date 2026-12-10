@@ -1334,7 +1334,7 @@ private fun ServersPanel(
         item(key = "server_check") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onRunServerCheck, enabled = servers.isNotEmpty() && !isLoadingSubscription, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
-                    Text("ПРОВЕРИТЬ СЕРВЕРЫ", color = Color.White)
+                    Text("ПРОВЕРИТЬ СЕРВЕРЫ", color = accentContentColor(theme.accent))
                 }
                 val selectedIsLive = servers.firstOrNull { it.id == selectedServerId }?.let { testResults[it.id]?.passed } == true
                 Button(
@@ -1395,7 +1395,7 @@ private fun ServersPanel(
                         enabled = subscriptionUrl.isNotBlank() && !isLoadingSubscription,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))
-                    ) { Text(if (isLoadingSubscription) "ЗАГРУЗКА…" else "ДОБАВИТЬ", color = Color.White) }
+                    ) { Text(if (isLoadingSubscription) "ЗАГРУЗКА…" else "ДОБАВИТЬ", color = accentContentColor(theme.accent)) }
                     if (subscriptionCount > 0) {
                         OutlinedButton(onClick = onRefreshSubscriptions, enabled = !isLoadingSubscription) {
                             Text("ОБНОВИТЬ")
@@ -1430,7 +1430,7 @@ private fun ServersPanel(
                     Text("Импортируй файл со ссылками или Base64-подпиской. Серверы сохранятся на устройстве.", color = theme.muted, fontSize = 13.sp, lineHeight = 20.sp)
                     Spacer(Modifier.height(20.dp))
                     Button(onClick = onImport, colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
-                        Text("ИМПОРТ КОНФИГУРАЦИЙ", color = Color.White)
+                        Text("ИМПОРТ КОНФИГУРАЦИЙ", color = accentContentColor(theme.accent))
                     }
                 }
             }
@@ -1506,7 +1506,7 @@ private fun ServersPanel(
             }
             item(key = "servers_import_more") {
                 Button(onClick = onImport, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
-                    Text("ДОБАВИТЬ КОНФИГУРАЦИИ", color = Color.White)
+                    Text("ДОБАВИТЬ КОНФИГУРАЦИИ", color = accentContentColor(theme.accent))
                 }
             }
         }
@@ -1626,7 +1626,7 @@ private fun ServiceChecksPanel(
             },
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))
-        ) { Text("ДОБАВИТЬ СЕРВИС", color = Color.White) }
+        ) { Text("ДОБАВИТЬ СЕРВИС", color = accentContentColor(theme.accent)) }
         Spacer(Modifier.height(6.dp))
         Text("Проверка отправляет HTTP GET-запрос через тестируемый сервер. Ответы 2xx–4xx считаются доступностью сайта: например, защита сайта может вернуть 403, но соединение с ним работает.", color = theme.muted, fontSize = 10.sp, lineHeight = 15.sp)
     }
@@ -1709,7 +1709,7 @@ private fun ThemePanel(
         )
         Spacer(Modifier.height(10.dp))
         Button(onClick = onPickWallpaper, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
-            Text(if (hasWallpaper) "ИЗМЕНИТЬ ФОН" else "ВЫБРАТЬ ФОН ИЗ ГАЛЕРЕИ", color = Color.White)
+            Text(if (hasWallpaper) "ИЗМЕНИТЬ ФОН" else "ВЫБРАТЬ ФОН ИЗ ГАЛЕРЕИ", color = accentContentColor(theme.accent))
         }
         if (hasWallpaper) {
             TextButton(onClick = onResetWallpaper, modifier = Modifier.fillMaxWidth()) {
