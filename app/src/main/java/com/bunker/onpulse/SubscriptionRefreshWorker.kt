@@ -79,6 +79,7 @@ class SubscriptionRefreshWorker(
         }.getOrDefault(emptyMap()).toMutableMap()
 
         urls.forEach { url ->
+            if (isStopped) return Result.success()
             try {
                 val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
@@ -127,25 +128,65 @@ class SubscriptionRefreshWorker(
             }
         }
 
-        if (refreshedByUrl.isNotEmpty()) {
-            val kept = oldServers.filterNot { it.subscriptionId in refreshedByUrl.keys }
-            ServerConfigStore.save(prefs, (refreshedByUrl.values.flatten() + kept).distinctBy { it.raw })
-            prefs.edit().putString("subscription_updated_at", JSONObject(timestamps as Map<*, *>).toString()).apply()
+        // The user may open the app, start VPN, or edit subscriptions while feeds
+        // are downloading. Re-check immediately before committing background results.
+        if (isStopped || isAppForeground() || isSystemVpnActive() ||
+            runCatching { VpnStatus.connected.value || VpnStatus.engineBusy.value }.getOrDefault(true)
+        ) {
+            return Result.success()
+        }
+
+        val currentUrls = prefs.getStringSet("subscription_urls", emptySet()).orEmpty()
+        val currentDisabled = prefs.getStringSet("disabled_subscription_urls", emptySet()).orEmpty()
+        val safeRefreshedByUrl = refreshedByUrl.filterKeys { it in currentUrls && it !in currentDisabled }
+
+        if (safeRefreshedByUrl.isNotEmpty()) {
+            // Merge into the latest saved list, not the snapshot from before network
+            // requests. This preserves local edits made while the worker was running.
+            val latestServers = ServerConfigStore.load(prefs)
+            val latestServerNameOverrides = runCatching {
+                val json = JSONObject(prefs.getString("server_name_overrides", "{}") ?: "{}")
+                json.keys().asSequence().associateWith { json.optString(it) }.filterValues { it.isNotBlank() }
+            }.getOrDefault(emptyMap())
+            val latestSubscriptionNameOverrides = runCatching {
+                val json = JSONObject(prefs.getString("subscription_name_overrides", "{}") ?: "{}")
+                json.keys().asSequence().associateWith { json.optString(it) }.filterValues { it.isNotBlank() }
+            }.getOrDefault(emptyMap())
+            val refreshed = safeRefreshedByUrl.values.flatten().map { server ->
+                server.copy(
+                    name = latestServerNameOverrides[server.id] ?: server.name,
+                    subscriptionName = server.subscriptionId?.let { latestSubscriptionNameOverrides[it] } ?: server.subscriptionName
+                )
+            }
+            val kept = latestServers.filterNot { it.subscriptionId in safeRefreshedByUrl.keys }
+            ServerConfigStore.save(prefs, (refreshed + kept).distinctBy { it.raw })
+
+            val latestTimestamps = runCatching {
+                val json = JSONObject(prefs.getString("subscription_updated_at", "{}") ?: "{}")
+                json.keys().asSequence().associateWith { json.optLong(it, 0L) }.toMutableMap()
+            }.getOrDefault(mutableMapOf())
+            safeRefreshedByUrl.keys.forEach { url ->
+                latestTimestamps[url] = maxOf(latestTimestamps[url] ?: 0L, timestamps[url] ?: 0L)
+            }
+            prefs.edit().putString("subscription_updated_at", JSONObject(latestTimestamps as Map<*, *>).toString()).apply()
         }
         return Result.success()
     }
 
     /**
      * VpnStatus is process-local and may still be false after Android recreates
-     * the app process while the system VPN service remains active. Consult the
-     * active network as a second guard so a background refresh never races a
-     * live tunnel or replaces its saved server list.
+     * the app process while the system VPN service remains active. Inspect all
+     * Android networks so split-tunnel exclusions or a recreated process cannot
+     * hide a live tunnel or let a refresh replace its saved server list.
      */
     private fun isSystemVpnActive(): Boolean = runCatching {
         val manager = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = manager.activeNetwork ?: return@runCatching false
-        val capabilities = manager.getNetworkCapabilities(network) ?: return@runCatching true
-        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        val networks = manager.allNetworks
+        if (networks.isEmpty()) return@runCatching false
+        networks.any { network ->
+            val capabilities = manager.getNetworkCapabilities(network) ?: return@any true
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }
     }.getOrDefault(true)
 
     private fun isAppForeground(): Boolean {
