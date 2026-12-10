@@ -78,6 +78,15 @@ object ServerTester {
         targets: List<ServiceCheckTarget>,
         onProgress: (String) -> Unit,
         onServerResult: (ServerTestResult) -> Unit = {}
+    ): List<ServerTestResult> = XrayEngine.withLifecycleLock {
+        testAllLocked(servers, targets, onProgress, onServerResult)
+    }
+
+    private fun testAllLocked(
+        servers: List<ServerConfig>,
+        targets: List<ServiceCheckTarget>,
+        onProgress: (String) -> Unit,
+        onServerResult: (ServerTestResult) -> Unit = {}
     ): List<ServerTestResult> {
         if (servers.isEmpty() || targets.isEmpty()) return emptyList()
 

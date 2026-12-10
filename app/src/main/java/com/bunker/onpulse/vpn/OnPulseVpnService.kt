@@ -79,7 +79,8 @@ class OnPulseVpnService : VpnService() {
     }
 
     private fun startTunnel(raw: String, generation: Long, startId: Int) {
-        synchronized(lock) {
+        XrayEngine.withLifecycleLock {
+            synchronized(lock) {
             if (generation != commandGeneration.get()) return
             if (engineStarted) {
                 VpnStatus.setEngineBusy(false)
@@ -161,6 +162,7 @@ class OnPulseVpnService : VpnService() {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelfResult(startId)
             }
+            }
         }
     }
 
@@ -187,7 +189,8 @@ class OnPulseVpnService : VpnService() {
     }
 
     private fun checkEngineHealth() {
-        synchronized(lock) {
+        XrayEngine.withLifecycleLock {
+            synchronized(lock) {
             if (!engineStarted) return
             val running = runCatching { XrayEngine.isRunning() }
                 .onFailure { Log.w("OnPulse-VPN", "Xray health check failed", it) }
@@ -211,6 +214,7 @@ class OnPulseVpnService : VpnService() {
                 VpnStatus.update("VPN запущен, но Xray не отвечает", false)
                 updateNotification("Проблема с VPN-соединением")
             }
+            }
         }
     }
 
@@ -226,7 +230,8 @@ class OnPulseVpnService : VpnService() {
         if (expectedGeneration == null) {
             synchronized(commandGeneration) { commandGeneration.incrementAndGet() }
         }
-        synchronized(lock) {
+        XrayEngine.withLifecycleLock {
+            synchronized(lock) {
             if (expectedGeneration != null && expectedGeneration != commandGeneration.get()) return
             stopHealthMonitorLocked()
             synchronized(commandGeneration) {
@@ -255,6 +260,7 @@ class OnPulseVpnService : VpnService() {
             )
             stopForeground(STOP_FOREGROUND_REMOVE)
             if (startId != null) stopSelfResult(startId) else stopSelf()
+            }
         }
     }
 

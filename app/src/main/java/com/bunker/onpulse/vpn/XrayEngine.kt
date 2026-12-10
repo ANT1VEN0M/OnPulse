@@ -24,6 +24,13 @@ internal object XrayEngine {
     private const val API_VERSION = 3
     private const val DNS_SERVER = "1.1.1.1:53"
 
+    // libXray exposes one process-wide native Xray instance. Every owner must
+    // hold this lock for its complete start -> use -> stop transaction.
+    internal val lifecycleLock = Any()
+
+    internal inline fun <T> withLifecycleLock(block: () -> T): T =
+        synchronized(lifecycleLock, block)
+
     private val libClass: Class<*> by lazy { Class.forName("libXray.LibXray") }
 
     // libXray/Xray-core keeps dialer controllers in a process-wide append-only
