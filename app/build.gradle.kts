@@ -5,7 +5,16 @@ plugins {
 }
 android {
     val releaseStorePath = System.getenv("ONPULSE_STORE_FILE")
+    val ciDebugStorePath = System.getenv("ONPULSE_DEBUG_STORE_FILE")
     signingConfigs {
+        create("ciDebug") {
+            if (!ciDebugStorePath.isNullOrBlank()) {
+                storeFile = file(ciDebugStorePath)
+                storePassword = System.getenv("ONPULSE_DEBUG_STORE_PASSWORD")
+                keyAlias = System.getenv("ONPULSE_DEBUG_KEY_ALIAS")
+                keyPassword = System.getenv("ONPULSE_DEBUG_KEY_PASSWORD")
+            }
+        }
         create("release") {
             if (!releaseStorePath.isNullOrBlank()) {
                 storeFile = file(releaseStorePath)
@@ -21,11 +30,16 @@ android {
         applicationId = "com.bunker.onpulse"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     buildTypes {
+        getByName("debug") {
+            if (!ciDebugStorePath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("ciDebug")
+            }
+        }
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
