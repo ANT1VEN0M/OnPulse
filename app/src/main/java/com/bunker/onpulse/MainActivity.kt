@@ -141,25 +141,76 @@ private fun decodeNativeTombstone(data: ByteArray): String {
             .append(" / ").append(s.firstOrNull { it.number == 4 }?.let(::asText).orEmpty()).append('\n')
     }
     root.firstOrNull { it.number == 14 }?.let { out.append("Abort message: ").append(asText(it)).append('\n') }
+    // Android 17 adds CrashDetail field 21; this often carries the native
+    // runtime's explanation when abort_message is empty.
+    root.filter { it.number == 21 }.forEach { detail ->
+        val fields = child(detail)
+        val name = fields.firstOrNull { it.number == 1 }?.let(::asText).orEmpty()
+        val value = fields.firstOrNull { it.number == 2 }?.let(::asText).orEmpty()
+        if (name.isNotBlank() || value.isNotBlank()) {
+            out.append("Extra crash detail: ").append(name.ifBlank { "unnamed" })
+                .append(": ").append(value).append('\n')
+        }
+    }
     root.filter { it.number == 15 }.forEach { cause ->
         child(cause).firstOrNull { it.number == 1 }?.let { out.append("Cause: ").append(asText(it)).append('\n') }
     }
+    val crashingTid = root.firstOrNull { it.number == 6 }?.value
     root.filter { it.number == 16 }.forEach { entry ->
         val map = child(entry)
         val threadId = map.firstOrNull { it.number == 1 }?.value
         val thread = map.firstOrNull { it.number == 2 } ?: return@forEach
         val tf = child(thread)
+        val isCrashThread = threadId == crashingTid
         val name = tf.firstOrNull { it.number == 2 }?.let(::asText).orEmpty()
-        out.append("Thread ").append(threadId ?: "?").append(": ").append(name.ifBlank { "unnamed" }).append('\n')
+        out.append("Thread ").append(threadId ?: "?")
+            .append(if (isCrashThread) " [CRASH THREAD]" else "")
+            .append(": ").append(name.ifBlank { "unnamed" }).append('\n')
+        if (isCrashThread) {
+            tf.filter { it.number == 3 }.forEach { register ->
+                val rf = child(register)
+                val registerName = rf.firstOrNull { it.number == 1 }?.let(::asText).orEmpty()
+                val registerValue = rf.firstOrNull { it.number == 2 }?.value
+                if (registerName.isNotBlank() && registerValue != null) {
+                    out.append("  register ").append(registerName).append("=0x")
+                        .append(registerValue.toULong().toString(16)).append('\n')
+                }
+            }
+            tf.filter { it.number == 7 || it.number == 9 }.forEach { note ->
+                val label = if (note.number == 7) "Backtrace note" else "Unreadable ELF"
+                out.append("  ").append(label).append(": ").append(asText(note)).append('\n')
+            }
+        }
         tf.filter { it.number == 4 }.forEach { frame ->
             val ff = child(frame)
             val fn = ff.firstOrNull { it.number == 4 }?.let(::asText).orEmpty()
             val file = ff.firstOrNull { it.number == 6 }?.let(::asText).orEmpty()
-            if (fn.isNotBlank() || file.isNotBlank()) {
+            val pc = ff.firstOrNull { it.number == 2 }?.value
+            val offset = ff.firstOrNull { it.number == 5 }?.value
+            if (fn.isNotBlank() || file.isNotBlank() || pc != null) {
                 out.append("  at ").append(fn.ifBlank { "<unknown>" })
                 if (file.isNotBlank()) out.append(" (").append(file).append(')')
+                if (pc != null) out.append(" pc=0x").append(pc.toULong().toString(16))
+                if (offset != null) out.append("+0x").append(offset.toULong().toString(16))
                 out.append('\n')
             }
+        }
+    }
+    // Print executable mappings so PCs from stripped native frames can be
+    // associated with the actual packaged shared object.
+    root.filter { it.number == 17 }.forEach { mapping ->
+        val mf = child(mapping)
+        val executable = mf.firstOrNull { it.number == 6 }?.value == 1L
+        val name = mf.firstOrNull { it.number == 7 }?.let(::asText).orEmpty()
+        if (executable && name.isNotBlank()) {
+            val begin = mf.firstOrNull { it.number == 1 }?.value
+            val end = mf.firstOrNull { it.number == 2 }?.value
+            val buildId = mf.firstOrNull { it.number == 8 }?.let(::asText).orEmpty()
+            out.append("Executable mapping: ").append(name)
+            if (begin != null && end != null) out.append(" 0x")
+                .append(begin.toULong().toString(16)).append("-0x").append(end.toULong().toString(16))
+            if (buildId.isNotBlank()) out.append(" build_id=").append(buildId)
+            out.append('\n')
         }
     }
     root.filter { it.number == 18 }.forEach { buffer ->
