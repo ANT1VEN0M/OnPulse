@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import org.json.JSONObject
+import com.bunker.onpulse.vpn.VpnStatus
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.TimeUnit
