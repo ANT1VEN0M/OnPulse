@@ -144,7 +144,8 @@ class SubscriptionRefreshWorker(
     private fun isSystemVpnActive(): Boolean = runCatching {
         val manager = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val network = manager.activeNetwork ?: return@runCatching false
-        manager.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        val capabilities = manager.getNetworkCapabilities(network) ?: return@runCatching true
+        capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
     }.getOrDefault(true)
 
     private fun isAppForeground(): Boolean {
