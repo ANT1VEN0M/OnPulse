@@ -505,9 +505,13 @@ class MainActivity : ComponentActivity() {
                     val body = try {
                         readSubscriptionBody(connection)
                     } finally { connection.disconnect() }
-                    val sourceName = runCatching { URL(url).host }.getOrDefault("Подписка")
-                    refreshedByUrl[url] = ServerConfigParser.parse(body).map {
-                        it.copy(subscriptionId = url, subscriptionName = sourceName)
+                    val sourceName = importedServers.firstOrNull { it.subscriptionId == url }?.subscriptionName
+                        ?: runCatching { URL(url).host }.getOrDefault("Подписка")
+                    val refreshed = ServerConfigParser.parse(body)
+                    if (refreshed.isNotEmpty()) {
+                        refreshedByUrl[url] = refreshed.map { it.copy(subscriptionId = url, subscriptionName = sourceName) }
+                    } else {
+                        errors += "${runCatching { URL(url).host }.getOrDefault(url)}: пустая подписка, старые серверы сохранены"
                     }
                 } catch (error: Throwable) {
                     errors += "${runCatching { URL(url).host }.getOrDefault(url)}: ${error.message ?: "ошибка"}"
