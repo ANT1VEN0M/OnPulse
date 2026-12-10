@@ -284,6 +284,7 @@ class MainActivity : ComponentActivity() {
     private var trafficRxBase = -1L
     private var trafficTxBase = -1L
     private val trafficHandler = Handler(Looper.getMainLooper())
+    private var trafficTickerActive = false
     private val trafficTicker = object : Runnable {
         override fun run() {
             val rx = TrafficStats.getUidRxBytes(Process.myUid())
@@ -296,7 +297,7 @@ class MainActivity : ComponentActivity() {
                 trafficRxBase = -1L; trafficTxBase = -1L
                 trafficRxText = "0 B"; trafficTxText = "0 B"
             }
-            trafficHandler.postDelayed(this, 1000)
+            if (trafficTickerActive) trafficHandler.postDelayed(this, 3000)
         }
     }
     private var pendingConfig: String? = null
@@ -463,10 +464,23 @@ class MainActivity : ComponentActivity() {
         }
         // Refresh all saved feeds on every launch; stale nodes remain if the network is unavailable.
         window.decorView.post { refreshSubscriptions() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        trafficTickerActive = true
+        trafficHandler.removeCallbacks(trafficTicker)
         trafficHandler.post(trafficTicker)
     }
 
+    override fun onStop() {
+        trafficTickerActive = false
+        trafficHandler.removeCallbacks(trafficTicker)
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        trafficTickerActive = false
         trafficHandler.removeCallbacks(trafficTicker)
         super.onDestroy()
     }
