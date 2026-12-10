@@ -150,6 +150,96 @@ class MainActivity : ComponentActivity() {
 
     private fun pickConfigFile() { configPicker.launch(arrayOf("text/*", "application/octet-stream", "application/json")) }
 
+    private fun saveServers(servers: List<ServerConfig>) {
+        importedServers = servers
+        ServerConfigStore.save(getSharedPreferences("onpulse_ui", MODE_PRIVATE), servers)
+        if (selectedServerId !in servers.map { it.id }) selectedServerId = servers.firstOrNull()?.id
+    }
+
+    private fun addSubscription(rawUrl: String) {
+        val url = rawUrl.trim()
+        if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) {
+            importMessage = "Укажи ссылку подписки с https:// или http://"
+            return
+        }
+        if (isLoadingSubscription) return
+        isLoadingSubscription = true
+        Thread {
+            try {
+                val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 10000
+                    readTimeout = 15000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "OnPulse-Android/1.0")
+                }
+                val content = try {
+                    connection.inputStream.bufferedReader().use { it.readText().take(5 * 1024 * 1024) }
+                } finally { connection.disconnect() }
+                val parsed = ServerConfigParser.parse(content)
+                runOnUiThread {
+                    if (parsed.isEmpty()) {
+                        importMessage = "Подписка загружена, но поддерживаемых конфигураций не найдено."
+                    } else {
+                        val before = importedServers.size
+                        saveServers((importedServers + parsed).distinctBy { it.raw })
+                        subscriptionUrls = (subscriptionUrls + url).distinct()
+                        getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
+                            .putStringSet("subscription_urls", subscriptionUrls.toSet()).apply()
+                        importMessage = "Подписка добавлена: +${importedServers.size - before} серверов. Всего: ${importedServers.size}."
+                    }
+                    isLoadingSubscription = false
+                }
+            } catch (error: Throwable) {
+                runOnUiThread {
+                    importMessage = "Ошибка загрузки подписки: ${error.message ?: error.javaClass.simpleName}"
+                    isLoadingSubscription = false
+                }
+            }
+        }.start()
+    }
+
+    private fun refreshSubscriptions() {
+        val urls = subscriptionUrls.toList()
+        if (urls.isEmpty() || isLoadingSubscription) return
+        isLoadingSubscription = true
+        Thread {
+            val parsed = mutableListOf<ServerConfig>()
+            val errors = mutableListOf<String>()
+            urls.forEach { url ->
+                try {
+                    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 10000
+                        readTimeout = 15000
+                        instanceFollowRedirects = true
+                        setRequestProperty("User-Agent", "OnPulse-Android/1.0")
+                    }
+                    val body = try {
+                        connection.inputStream.bufferedReader().use { it.readText().take(5 * 1024 * 1024) }
+                    } finally { connection.disconnect() }
+                    parsed += ServerConfigParser.parse(body)
+                } catch (error: Throwable) {
+                    errors += "${runCatching { URL(url).host }.getOrDefault(url)}: ${error.message ?: "ошибка"}"
+                }
+            }
+            runOnUiThread {
+                val before = importedServers.size
+                saveServers((importedServers + parsed).distinctBy { it.raw })
+                importMessage = "Обновление завершено: новых серверов ${importedServers.size - before}." +
+                    if (errors.isNotEmpty()) " Ошибки: ${errors.joinToString()}" else ""
+                isLoadingSubscription = false
+            }
+        }.start()
+    }
+
+    private fun deleteUnavailable() {
+        val ids = testResults.values.filter { !it.passed }.map { it.server.id }.toSet()
+        if (ids.isEmpty()) return
+        saveServers(importedServers.filterNot { it.id in ids })
+        testResults = testResults.filterKeys { it !in ids }
+        importMessage = "Удалено недоступных серверов: ${ids.size}"
+    }
+
     private fun requestVpnPermission() {
         if (importedServers.isEmpty()) {
             VpnStatus.update("Сначала импортируй серверы на вкладке Серверы", false)
