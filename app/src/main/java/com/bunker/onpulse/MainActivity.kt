@@ -1601,9 +1601,8 @@ private fun SplitTunnelPanel(
         if (modeWarning != null) {
             Text(modeWarning.orEmpty(), color = Color(0xFFE0A64E), fontSize = 11.sp)
         }
-        {
-            Spacer(Modifier.height(8.dp))
-            OutlinedTextField(
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
                 modifier = Modifier.fillMaxWidth(),
@@ -1647,8 +1646,7 @@ private fun SplitTunnelPanel(
                         }
                     }
             }
-            Text("${selectedPackages.size} приложений выбрано", color = theme.accent, fontSize = 10.sp)
-        }
+        Text("${selectedPackages.size} приложений выбрано", color = theme.accent, fontSize = 10.sp)
     }
 }
 
