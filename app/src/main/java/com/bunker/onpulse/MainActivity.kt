@@ -405,6 +405,28 @@ class MainActivity : ComponentActivity() {
         if (selectedServerId == null || servers.none { it.id == selectedServerId }) selectedServerId = servers.firstOrNull()?.id
     }
 
+    private fun readSubscriptionBody(connection: HttpURLConnection): String {
+        val status = connection.responseCode
+        check(status in 200..299) { "HTTP $status при загрузке подписки" }
+
+        // Enforce the limit while streaming. readText().take(...) still loads
+        // the entire response first and can exhaust memory on oversized feeds.
+        val maxBytes = 5 * 1024 * 1024
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        var total = 0
+        connection.inputStream.use { input ->
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                total += count
+                check(total <= maxBytes) { "Подписка превышает лимит 5 МБ" }
+                output.write(buffer, 0, count)
+            }
+        }
+        return String(output.toByteArray(), Charsets.UTF_8)
+    }
+
     private fun addSubscription(rawUrl: String) {
         val url = rawUrl.trim()
         if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) {
@@ -423,7 +445,7 @@ class MainActivity : ComponentActivity() {
                     setRequestProperty("User-Agent", "OnPulse-Android/1.0")
                 }
                 val content = try {
-                    connection.inputStream.bufferedReader().use { it.readText().take(5 * 1024 * 1024) }
+                    readSubscriptionBody(connection)
                 } finally { connection.disconnect() }
                 val parsed = ServerConfigParser.parse(content)
                 runOnUiThread {
@@ -464,7 +486,7 @@ class MainActivity : ComponentActivity() {
                         setRequestProperty("User-Agent", "OnPulse-Android/1.0")
                     }
                     val body = try {
-                        connection.inputStream.bufferedReader().use { it.readText().take(5 * 1024 * 1024) }
+                        readSubscriptionBody(connection)
                     } finally { connection.disconnect() }
                     parsed += ServerConfigParser.parse(body)
                 } catch (error: Throwable) {
