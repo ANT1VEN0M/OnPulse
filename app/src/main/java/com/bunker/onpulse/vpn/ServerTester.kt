@@ -232,7 +232,7 @@ object ServerTester {
             // Do not stop/restart the native engine while HTTP workers may still
             // hold SOCKS connections. Await their actual termination, not just
             // the shutdownNow() request.
-            val workersTerminated = executor.awaitTermination(6, TimeUnit.SECONDS)
+            val workersTerminated = runCatching { executor.awaitTermination(6, TimeUnit.SECONDS) }.getOrDefault(false)
             if (engineStarted) {
                 // A failed native stop must abort the whole scan. Native state=false
                 // alone is insufficient: verify that this batch released every
