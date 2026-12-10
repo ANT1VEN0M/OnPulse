@@ -2033,6 +2033,12 @@ private fun DepthIcon(glyph: String, accent: Color, modifier: Modifier = Modifie
                         line(w * .40f, top + h * .11f, w * .75f, top + h * .11f)
                     }
                 }
+                "route" -> {
+                    line(w * .12f, h * .50f, w * .88f, h * .50f)
+                    drawCircle(accent, w * .17f, Offset(w * .20f, h * .50f))
+                    drawCircle(c, w * .17f, Offset(w * .80f, h * .50f))
+                    line(w * .20f, h * .30f, w * .80f, h * .70f)
+                }
                 "stats" -> {
                     line(w * .12f, h * .88f, w * .90f, h * .88f)
                     line(w * .12f, h * .88f, w * .12f, h * .12f)
