@@ -41,6 +41,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -416,6 +417,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val runtimeMessage by VpnStatus.message.collectAsState()
             val connected by VpnStatus.connected.collectAsState()
+            var languagePreference by remember { mutableStateOf(prefs.getString("app_language", "system") ?: "system") }
+            var languageCode by remember {
+                mutableStateOf(
+                    if (languagePreference == "system") resolveOnPulseLanguage(java.util.Locale.getDefault().language)
+                    else resolveOnPulseLanguage(languagePreference)
+                )
+            }
             val batteryPrefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
             val batteryManager = getSystemService(android.os.PowerManager::class.java)
             var showBatteryPrompt by remember {
@@ -509,6 +517,13 @@ class MainActivity : ComponentActivity() {
                 },
                 onVpnAction = { if (connected) stopVpn() else if (autoMode) requestVpnPermission() else requestSelectedVpn() },
                 onRunServerCheck = { runServerCheck(autoConnect = false) },
+                languageCode = languageCode,
+                onLanguageChange = { selected ->
+                    languagePreference = selected
+                    prefs.edit().putString("app_language", selected).apply()
+                    languageCode = if (selected == "system") resolveOnPulseLanguage(java.util.Locale.getDefault().language)
+                        else resolveOnPulseLanguage(selected)
+                },
                 showBatteryPrompt = showBatteryPrompt,
                 onDismissBatteryPrompt = {
                     batteryPrefs.edit().putBoolean("battery_prompt_seen", true).apply()
@@ -1043,6 +1058,8 @@ private fun OnPulseApp(
     onConnectSelected: () -> Unit,
     onCopyCrashReport: () -> Unit,
     onVpnAction: () -> Unit,
+    languageCode: String,
+    onLanguageChange: (String) -> Unit,
     showBatteryPrompt: Boolean,
     onDismissBatteryPrompt: () -> Unit,
     onRequestBatteryExemption: () -> Unit
@@ -1076,12 +1093,13 @@ private fun OnPulseApp(
         onBackground = theme.text,
         onSurface = theme.text
     )) {
+        CompositionLocalProvider(LocalAppLanguage provides languageCode) {
         if (showBatteryPrompt) {
             AlertDialog(
                 onDismissRequest = onDismissBatteryPrompt,
-                title = { Text("Разрешить работу в фоне?") },
+                title = { Text(localizedText("Разрешить работу в фоне?")) },
                 text = {
-                    Text("Чтобы VPN не отключался в фоне и после блокировки экрана, Android может ограничивать OnPulse. Рекомендуем разрешить работу без ограничений батареи. Это немного увеличит расход аккумулятора.")
+                    Text(localizedText("Чтобы VPN не отключался в фоне и после блокировки экрана, Android может ограничивать OnPulse. Рекомендуем разрешить работу без ограничений батареи. Это немного увеличит расход аккумулятора."))
                 },
                 confirmButton = {
                     TextButton(onClick = onRequestBatteryExemption) {
@@ -1179,7 +1197,9 @@ private fun OnPulseApp(
                                             onCustomAccentHexChange = onCustomAccentHexChange,
                                             hasWallpaper = wallpaperUri != null,
                                             onPickWallpaper = onPickWallpaper,
-                                            onResetWallpaper = onResetWallpaper
+                                            onResetWallpaper = onResetWallpaper,
+                                            languageCode = languageCode,
+                                            onLanguageChange = onLanguageChange
                                         )
                                         Spacer(Modifier.height(26.dp))
                                         ServiceChecksPanel(theme, serviceTargets, onServiceTargetsChange)
@@ -1199,7 +1219,7 @@ private fun OnPulseApp(
                         .padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    listOf("home" to "Главная", "servers" to "Серверы", "route" to "Маршрут", "stats" to "Спидтест", "settings" to "Настройки").forEachIndexed { index, pair ->
+                    listOf("home" to localizedText("Главная"), "servers" to localizedText("Серверы"), "route" to localizedText("Маршрут"), "stats" to localizedText("Спидтест"), "settings" to localizedText("Настройки")).forEachIndexed { index, pair ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.weight(1f)
@@ -1212,6 +1232,7 @@ private fun OnPulseApp(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -1496,14 +1517,14 @@ private fun ServersPanel(
             ?: if (url == BUNKER_MIX_URL) "Бункер MIX" else runCatching { URL(url).host }.getOrDefault("Подписка")
         AlertDialog(
             onDismissRequest = { pendingSubscriptionRemoval = null },
-            title = { Text("Удалить подписку?") },
+            title = { Text(localizedText("Удалить подписку?")) },
             text = { Text("$displayName и все её серверы будут удалены с устройства. Это не отменяет подписку у провайдера.") },
             confirmButton = {
                 TextButton(onClick = { onRemoveSubscription(url); pendingSubscriptionRemoval = null }) {
                     Text("УДАЛИТЬ", color = theme.accent)
                 }
             },
-            dismissButton = { TextButton(onClick = { pendingSubscriptionRemoval = null }) { Text("ОТМЕНА") } }
+            dismissButton = { TextButton(onClick = { pendingSubscriptionRemoval = null }) { Text(localizedText("ОТМЕНА")) } }
         )
     }
     LazyColumn(
@@ -1523,8 +1544,8 @@ private fun ServersPanel(
                 onValueChange = { serverSearch = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                label = { Text("Поиск сервера") },
-                placeholder = { Text("Название, страна, адрес, протокол") }
+                label = { Text(localizedText("Поиск сервера")) },
+                placeholder = { Text(localizedText("Название, страна, адрес, протокол")) }
             )
         }
         item(key = "server_filters") {
@@ -1550,7 +1571,7 @@ private fun ServersPanel(
                     modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF273039), contentColor = Color.White)
                 ) {
-                    Text("ПУСК · ВЫБРАННЫЙ СЕРВЕР")
+                    Text(localizedText("ПУСК · ВЫБРАННЫЙ СЕРВЕР"))
                 }
                 if (!selectedIsLive) {
                     Text("Выбери сервер, который прошёл проверку, чтобы запустить его вручную.", color = theme.muted, fontSize = 11.sp)
@@ -1630,8 +1651,8 @@ private fun ServersPanel(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     enabled = !isLoadingSubscription,
-                    label = { Text("Название группы") },
-                    placeholder = { Text("Например, Основная") }
+                    label = { Text(localizedText("Название группы")) },
+                    placeholder = { Text(localizedText("Например, Основная")) }
                 )
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
@@ -1640,7 +1661,7 @@ private fun ServersPanel(
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
                     enabled = !isLoadingSubscription,
-                    label = { Text("Ссылка на подписку") },
+                    label = { Text(localizedText("Ссылка на подписку")) },
                     placeholder = { Text("https://example.com/sub") }
                 )
                 Spacer(Modifier.height(8.dp))
@@ -1653,7 +1674,7 @@ private fun ServersPanel(
                     ) { Text(if (isLoadingSubscription) "ЗАГРУЗКА…" else "ДОБАВИТЬ", color = accentContentColor(theme.accent)) }
                     if (subscriptionCount > 0) {
                         OutlinedButton(onClick = onRefreshSubscriptions, enabled = !isLoadingSubscription) {
-                            Text("ОБНОВИТЬ")
+                            Text(localizedText("ОБНОВИТЬ"))
                         }
                     }
                 }
@@ -1844,8 +1865,8 @@ private fun ServiceChecksPanel(
             onValueChange = { customName = it; error = null },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("Название") },
-            placeholder = { Text("Например, мой сервис") }
+            label = { Text(localizedText("Название")) },
+            placeholder = { Text(localizedText("Например, мой сервис")) }
         )
         Spacer(Modifier.height(7.dp))
         OutlinedTextField(
@@ -1853,7 +1874,7 @@ private fun ServiceChecksPanel(
             onValueChange = { customUrl = it; error = null },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("HTTPS-адрес") },
+            label = { Text(localizedText("HTTPS-адрес")) },
             placeholder = { Text("https://example.com/") }
         )
         if (error != null) {
@@ -1957,7 +1978,7 @@ private fun SplitTunnelPanel(
                 onValueChange = { search = it },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
-                label = { Text("Найти приложение") },
+                label = { Text(localizedText("Найти приложение")) },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = theme.text, unfocusedTextColor = theme.text,
                     focusedBorderColor = theme.accent, unfocusedBorderColor = theme.muted,
@@ -2040,7 +2061,7 @@ private fun ProbeTargetPanel(
                     error = null
                 }
             }, colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
-                Text("СОХРАНИТЬ")
+                Text(localizedText("СОХРАНИТЬ"))
             }
             TextButton(onClick = {
                 draft = "https://www.gstatic.com/generate_204"
