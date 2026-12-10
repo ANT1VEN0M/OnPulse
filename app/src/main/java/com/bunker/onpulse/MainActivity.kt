@@ -1839,7 +1839,7 @@ private fun ServiceChecksPanel(
     Column(Modifier.fillMaxWidth()) {
         Text(localizedText("СЕРВИСЫ ПРОВЕРКИ"), color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(7.dp))
-        Text(localizedText("Отметь сайты, которые должны открываться через VPN. Сервер пройдёт проверку, только если ответили все выбранные сервисы."), color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Text(localizedText("Выбери сайты для проверки через VPN. Сервер считается доступным, если отвечает хотя бы один выбранный сервис."), color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("ВКЛЮЧЕНО: ${targets.count { it.enabled }} ИЗ ${targets.size}", color = theme.accent, fontSize = 10.sp, letterSpacing = 1.sp)
