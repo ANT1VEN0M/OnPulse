@@ -1,10 +1,13 @@
 package com.bunker.onpulse
 
 import android.app.Activity
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.net.VpnService
 import android.net.Uri
 import android.content.Intent
 import android.os.Bundle
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -114,6 +117,7 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = false
         }
         permissionGranted = VpnService.prepare(this) == null
+        readPreviousProcessExit()?.let { VpnStatus.update(it, false) }
         importedServers = ServerConfigStore.load(getSharedPreferences("onpulse_ui", MODE_PRIVATE))
         selectedServerId = importedServers.firstOrNull()?.id
         subscriptionUrls = getSharedPreferences("onpulse_ui", MODE_PRIVATE).getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
@@ -154,6 +158,55 @@ class MainActivity : ComponentActivity() {
                 onVpnAction = { if (connected) stopVpn() else requestVpnPermission() }
             )
         }
+    }
+
+    /**
+     * Android keeps the previous process exit reason. Native Xray crashes kill
+     * the whole app process, so this is the reliable in-app way to collect the
+     * tombstone/trace on the next launch without asking the user for logcat.
+     */
+    private fun readPreviousProcessExit(): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val prefs = getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE)
+        val previousLaunch = prefs.getLong("last_launch_time", 0L)
+        val now = System.currentTimeMillis()
+        val manager = getSystemService(ActivityManager::class.java)
+        val exit = runCatching {
+            manager.getHistoricalProcessExitReasons(packageName, 0, 12)
+                .firstOrNull { it.timestamp >= previousLaunch && it.timestamp <= now }
+        }.getOrNull()
+        prefs.edit().putLong("last_launch_time", now).apply()
+        if (exit == null) return null
+
+        val reason = when (exit.reason) {
+            ApplicationExitInfo.REASON_CRASH_NATIVE -> "NATIVE CRASH"
+            ApplicationExitInfo.REASON_CRASH -> "JAVA/KOTLIN CRASH"
+            ApplicationExitInfo.REASON_ANR -> "ANR"
+            ApplicationExitInfo.REASON_LOW_MEMORY -> "LOW MEMORY"
+            ApplicationExitInfo.REASON_SIGNALED -> "PROCESS SIGNAL"
+            else -> "EXIT CODE ${exit.reason}"
+        }
+        val trace = runCatching {
+            exit.traceInputStream?.use { input ->
+                val buffer = ByteArray(16 * 1024)
+                val count = input.read(buffer)
+                if (count > 0) String(buffer, 0, count, Charsets.UTF_8) else ""
+            }.orEmpty()
+        }.getOrDefault("")
+        val report = buildString {
+            append("OnPulse previous process exit\n")
+            append("Reason: ").append(reason).append('\n')
+            append("Status: ").append(exit.status).append('\n')
+            append("Timestamp: ").append(exit.timestamp).append('\n')
+            append("Description: ").append(exit.description ?: "—").append('\n')
+            if (trace.isNotBlank()) {
+                append("Trace:\n")
+                append(trace)
+            }
+        }
+        prefs.edit().putString("last_crash_report", report).apply()
+        val traceHint = trace.lineSequence().firstOrNull { it.contains("SIG", true) || it.contains("Fatal", true) || it.contains("panic", true) }.orEmpty()
+        return "Android зафиксировал прошлый сбой: $reason. ${exit.description ?: ""} $traceHint Диагностика сохранена."
     }
 
     private fun pickConfigFile() { configPicker.launch(arrayOf("text/*", "application/octet-stream", "application/json")) }
