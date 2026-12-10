@@ -453,6 +453,65 @@ fun localizedRuntimeMessage(source: String): String {
         )
     }
     runtimeTranslations[source]?.let { return it }
+    val commonStatus = when (language) {
+        "en" -> mapOf(
+            "Разрешение VPN не выдано" to "VPN permission was not granted",
+            "Логи скопированы. Теперь просто вставь их сюда в чат." to "Logs copied. Paste them here in the chat.",
+            "Дождись завершения проверки серверов" to "Wait for the server check to finish",
+            "Нет импортированных серверов" to "No imported servers",
+            "Проверка не вернула результатов" to "The check returned no results",
+            "Выбери хотя бы один сервис в разделе «Ещё → Сервисы проверки»" to "Choose at least one service in More → Check services",
+            "Сначала отключи VPN — проверка серверов временно использует отдельный Xray-процесс." to "Disconnect the VPN first — server checks temporarily use a separate Xray process.",
+            "Xray ещё запускается или не подтвердил остановку. Проверка заблокирована, чтобы не пометить все серверы мёртвыми." to "Xray is still starting or has not confirmed shutdown. The check is blocked to avoid marking all servers as dead.",
+            "Проверка серверов: 0/" to "Server check: 0/",
+            "Проверка завершена. Живых серверов: " to "Check complete. Live servers: ",
+            "Сервер: " to "Server: "
+        )
+        "de" -> mapOf(
+            "Разрешение VPN не выдано" to "VPN-Berechtigung wurde nicht erteilt",
+            "Логи скопированы. Теперь просто вставь их сюда в чат." to "Protokolle kopiert. Füge sie hier im Chat ein.",
+            "Дождись завершения проверки серверов" to "Warte, bis die Serverprüfung abgeschlossen ist",
+            "Нет импортированных серверов" to "Keine Server importiert",
+            "Проверка не вернула результатов" to "Die Prüfung hat keine Ergebnisse geliefert",
+            "Выбери хотя бы один сервис в разделе «Ещё → Сервисы проверки»" to "Wähle mindestens einen Dienst unter Mehr → Prüfdienste aus",
+            "Сначала отключи VPN — проверка серверов временно использует отдельный Xray-процесс." to "Trenne zuerst das VPN — die Serverprüfung verwendet vorübergehend einen separaten Xray-Prozess.",
+            "Xray ещё запускается или не подтвердил остановку. Проверка заблокирована, чтобы не пометить все серверы мёртвыми." to "Xray startet noch oder hat das Beenden nicht bestätigt. Die Prüfung ist gesperrt, damit nicht alle Server als ausgefallen markiert werden.",
+            "Проверка серверов: 0/" to "Serverprüfung: 0/",
+            "Проверка завершена. Живых серверов: " to "Prüfung abgeschlossen. Aktive Server: ",
+            "Сервер: " to "Server: "
+        )
+        else -> mapOf(
+            "Разрешение VPN не выдано" to "VPN izni verilmedi",
+            "Логи скопированы. Теперь просто вставь их сюда в чат." to "Günlükler kopyalandı. Buraya sohbete yapıştır.",
+            "Дождись завершения проверки серверов" to "Sunucu kontrolünün bitmesini bekle",
+            "Нет импортированных серверов" to "İçe aktarılmış sunucu yok",
+            "Проверка не вернула результатов" to "Kontrol sonuç döndürmedi",
+            "Выбери хотя бы один сервис в разделе «Ещё → Сервисы проверки»" to "Daha Fazla → Kontrol Hizmetleri bölümünden en az bir hizmet seç",
+            "Сначала отключи VPN — проверка серверов временно использует отдельный Xray-процесс." to "Önce VPN bağlantısını kes — sunucu kontrolü geçici olarak ayrı bir Xray işlemi kullanır.",
+            "Xray ещё запускается или не подтвердил остановку. Проверка заблокирована, чтобы не пометить все серверы мёртвыми." to "Xray hâlâ başlatılıyor veya durduğunu doğrulamadı. Tüm sunucuların bozuk işaretlenmesini önlemek için kontrol engellendi.",
+            "Проверка серверов: 0/" to "Sunucu kontrolü: 0/",
+            "Проверка завершена. Живых серверов: " to "Kontrol tamamlandı. Çalışan sunucular: ",
+            "Сервер: " to "Sunucu: "
+        )
+    }
+    commonStatus[source]?.let { return it }
+    if (source.startsWith("Нет прошедших серверов (")) {
+        val prefix = when (language) { "en" -> "No servers passed ("; "de" -> "Keine Server bestanden ("; else -> "Hiçbir sunucu testi geçemedi (" }
+        return source.replace("Нет прошедших серверов (", prefix).replace("Причина:", when (language) { "en" -> "Reason:"; "de" -> "Grund:"; else -> "Neden:" })
+    }
+    if (source.startsWith("Ошибка проверки: ")) {
+        val prefix = when (language) { "en" -> "Check error: "; "de" -> "Prüffehler: "; else -> "Kontrol hatası: " }
+        return source.replace("Ошибка проверки: ", prefix)
+    }
+    if (source.startsWith("Проверка завершена. Живых серверов: ")) {
+        val prefix = when (language) { "en" -> "Check complete. Live servers: "; "de" -> "Prüfung abgeschlossen. Aktive Server: "; else -> "Kontrol tamamlandı. Çalışan sunucular: " }
+        return source.replace("Проверка завершена. Живых серверов: ", prefix)
+            .replace("Выбранный сервер сохранён — нажми Пуск, если он прошёл проверку.", when (language) { "en" -> "Selected server saved — tap Connect if it passed the check."; "de" -> "Ausgewählter Server gespeichert — tippe auf Verbinden, wenn er die Prüfung bestanden hat."; else -> "Seçilen sunucu kaydedildi — kontrolü geçtiyse Bağlan'a dokun." })
+    }
+    if (source.startsWith("Сервер: ") && source.contains("Подключение…")) {
+        val prefix = when (language) { "en" -> "Server: "; "de" -> "Server: "; else -> "Sunucu: " }
+        return source.replace("Сервер: ", prefix).replace("Подключение…", when (language) { "en" -> "Connecting…"; "de" -> "Verbindung wird hergestellt…"; else -> "Bağlanıyor…" })
+    }
     if (source.startsWith("Ошибка libXray: ")) {
         val prefix = when (language) { "en" -> "libXray error: "; "de" -> "libXray-Fehler: "; else -> "libXray hatası: " }
         return source.replace("Ошибка libXray: ", prefix)
