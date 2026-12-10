@@ -770,10 +770,6 @@ class MainActivity : ComponentActivity() {
         val candidates = importedServers.toList()
         val configuredProbe = ServiceCheckTarget("Пинг", probeUrl, enabled = true, custom = true)
         val selectedTargets = serviceTargets.filter { it.enabled } + configuredProbe
-        if (serviceTargets.none { it.enabled }) {
-            VpnStatus.update("Выбери хотя бы один сервис в разделе «Ещё → Сервисы проверки»", false)
-            return
-        }
         if (candidates.isEmpty()) {
             VpnStatus.update("Нет импортированных серверов", false)
             return
