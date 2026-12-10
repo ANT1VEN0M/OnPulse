@@ -6,6 +6,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 val LocalAppLanguage = staticCompositionLocalOf { "ru" }
 
 private val english = mapOf(
+    "Пользовательский фон" to "Custom background",
     "Разрешить работу в фоне?" to "Allow background activity?",
     "Чтобы VPN не отключался в фоне и после блокировки экрана, Android может ограничивать OnPulse. Рекомендуем разрешить работу без ограничений батареи. Это немного увеличит расход аккумулятора." to "Android may restrict OnPulse in the background or when the screen is locked. Allow unrestricted battery use to help keep the VPN connected. This may slightly increase battery usage.",
     "НАСТРОИТЬ" to "SET UP", "ПОЗЖЕ" to "LATER",
@@ -76,6 +77,7 @@ private val english = mapOf(
 )
 
 private val german = mapOf(
+    "Пользовательский фон" to "Benutzerdefinierter Hintergrund",
     "Разрешить работу в фоне?" to "Hintergrundaktivität erlauben?",
     "Чтобы VPN не отключался в фоне и после блокировки экрана, Android может ограничивать OnPulse. Рекомендуем разрешить работу без ограничений батареи. Это немного увеличит расход аккумулятора." to "Android kann OnPulse im Hintergrund oder bei gesperrtem Bildschirm einschränken. Erlaube uneingeschränkte Akkunutzung, damit die VPN-Verbindung bestehen bleibt. Dadurch kann der Akkuverbrauch leicht steigen.",
     "НАСТРОИТЬ" to "EINSTELLEN", "ПОЗЖЕ" to "SPÄTER",
@@ -146,6 +148,7 @@ private val german = mapOf(
 )
 
 private val turkish = mapOf(
+    "Пользовательский фон" to "Özel arka plan",
     "Разрешить работу в фоне?" to "Arka planda çalışmaya izin verilsin mi?",
     "Чтобы VPN не отключался в фоне и после блокировки экрана, Android может ограничивать OnPulse. Рекомендуем разрешить работу без ограничений батареи. Это немного увеличит расход аккумулятора." to "Android, ekran kilitliyken veya uygulama arka plandayken OnPulse'u kısıtlayabilir. VPN bağlantısının sürmesi için pil kullanımını kısıtlamamayı öneriyoruz. Pil tüketimi biraz artabilir.",
     "НАСТРОИТЬ" to "AYARLA", "ПОЗЖЕ" to "SONRA",
