@@ -68,6 +68,114 @@ private val themes = listOf(
     PulseTheme("AMBER", Color(0xFF100D08), Color(0xFF211A11), Color(0xFFE4A64B), Color(0xFF604018), Color(0xFFFFF7EA), Color(0xFFB2A18A))
 )
 
+
+private data class TombstoneField(val number: Int, val wireType: Int, val bytes: ByteArray? = null, val value: Long = 0L)
+
+/** ApplicationExitInfo returns a binary protobuf tombstone, not UTF-8 text. */
+private fun decodeNativeTombstone(data: ByteArray): String {
+    fun readVarint(bytes: ByteArray, start: Int): Pair<Long, Int> {
+        var result = 0L
+        var shift = 0
+        var pos = start
+        while (pos < bytes.size && shift < 64) {
+            val b = bytes[pos++].toInt() and 0xff
+            result = result or ((b and 0x7f).toLong() shl shift)
+            if (b and 0x80 == 0) return result to pos
+            shift += 7
+        }
+        throw IllegalArgumentException("Invalid protobuf varint")
+    }
+
+    fun parse(bytes: ByteArray): List<TombstoneField> {
+        val result = mutableListOf<TombstoneField>()
+        var pos = 0
+        while (pos < bytes.size) {
+            val (tag, nextTag) = readVarint(bytes, pos)
+            pos = nextTag
+            val number = (tag ushr 3).toInt()
+            val wire = (tag and 7).toInt()
+            if (number == 0) break
+            when (wire) {
+                0 -> {
+                    val (value, next) = readVarint(bytes, pos)
+                    result += TombstoneField(number, wire, value = value)
+                    pos = next
+                }
+                1 -> {
+                    if (pos + 8 > bytes.size) break
+                    result += TombstoneField(number, wire, bytes.copyOfRange(pos, pos + 8))
+                    pos += 8
+                }
+                2 -> {
+                    val (length, next) = readVarint(bytes, pos)
+                    pos = next
+                    if (length < 0 || length > bytes.size - pos) break
+                    val end = pos + length.toInt()
+                    result += TombstoneField(number, wire, bytes.copyOfRange(pos, end))
+                    pos = end
+                }
+                5 -> {
+                    if (pos + 4 > bytes.size) break
+                    result += TombstoneField(number, wire, bytes.copyOfRange(pos, pos + 4))
+                    pos += 4
+                }
+                else -> break
+            }
+        }
+        return result
+    }
+
+    fun asText(field: TombstoneField?): String =
+        field?.bytes?.toString(Charsets.UTF_8)?.replace("\u0000", "")?.trim().orEmpty()
+    fun child(field: TombstoneField): List<TombstoneField> = field.bytes?.let(::parse).orEmpty()
+
+    val root = parse(data)
+    val out = StringBuilder()
+    root.firstOrNull { it.number == 2 }?.let { out.append("Build: ").append(asText(it)).append('\n') }
+    root.firstOrNull { it.number == 4 }?.let { out.append("Crash time: ").append(asText(it)).append('\n') }
+    root.firstOrNull { it.number == 5 }?.let { out.append("PID: ").append(it.value).append('\n') }
+    root.firstOrNull { it.number == 6 }?.let { out.append("TID: ").append(it.value).append('\n') }
+    root.firstOrNull { it.number == 10 }?.let { signal ->
+        val s = child(signal)
+        out.append("Signal: ").append(s.firstOrNull { it.number == 2 }?.let(::asText).orEmpty())
+            .append(" / ").append(s.firstOrNull { it.number == 4 }?.let(::asText).orEmpty()).append('\n')
+    }
+    root.firstOrNull { it.number == 14 }?.let { out.append("Abort message: ").append(asText(it)).append('\n') }
+    root.filter { it.number == 15 }.forEach { cause ->
+        child(cause).firstOrNull { it.number == 1 }?.let { out.append("Cause: ").append(asText(it)).append('\n') }
+    }
+    root.filter { it.number == 16 }.forEach { entry ->
+        val map = child(entry)
+        val threadId = map.firstOrNull { it.number == 1 }?.value
+        val thread = map.firstOrNull { it.number == 2 } ?: return@forEach
+        val tf = child(thread)
+        val name = tf.firstOrNull { it.number == 2 }?.let(::asText).orEmpty()
+        out.append("Thread ").append(threadId ?: "?").append(": ").append(name.ifBlank { "unnamed" }).append('\n')
+        tf.filter { it.number == 4 }.forEach { frame ->
+            val ff = child(frame)
+            val fn = ff.firstOrNull { it.number == 4 }?.let(::asText).orEmpty()
+            val file = ff.firstOrNull { it.number == 6 }?.let(::asText).orEmpty()
+            if (fn.isNotBlank() || file.isNotBlank()) {
+                out.append("  at ").append(fn.ifBlank { "<unknown>" })
+                if (file.isNotBlank()) out.append(" (").append(file).append(')')
+                out.append('\n')
+            }
+        }
+    }
+    root.filter { it.number == 18 }.forEach { buffer ->
+        val bf = child(buffer)
+        val name = bf.firstOrNull { it.number == 1 }?.let(::asText).orEmpty()
+        bf.filter { it.number == 2 }.forEach { log ->
+            val lf = child(log)
+            val tag = lf.firstOrNull { it.number == 5 }?.let(::asText).orEmpty()
+            val message = lf.firstOrNull { it.number == 6 }?.let(::asText).orEmpty()
+            if (message.isNotBlank()) out.append("Log[").append(name).append('/').append(tag)
+                .append("]: ").append(message).append('\n')
+        }
+    }
+    return out.toString().ifBlank { "Tombstone получен (${data.size} байт), структура не распознана." }
+}
+
 class MainActivity : ComponentActivity() {
     private var permissionGranted by mutableStateOf(false)
     private var message by mutableStateOf("VPN-движок ещё не подключён")
@@ -207,12 +315,8 @@ class MainActivity : ComponentActivity() {
         }
         val lastStage = prefs.getString("last_stage", "этап не записан").orEmpty()
         val trace = runCatching {
-            exit.traceInputStream?.use { input ->
-                val buffer = ByteArray(16 * 1024)
-                val count = input.read(buffer)
-                if (count > 0) String(buffer, 0, count, Charsets.UTF_8) else ""
-            }.orEmpty()
-        }.getOrDefault("")
+            exit.traceInputStream?.use { input -> decodeNativeTombstone(input.readBytes()) }.orEmpty()
+        }.getOrDefault("Не удалось разобрать native tombstone")
         val report = buildString {
             append("OnPulse previous process exit\n")
             append("Reason: ").append(reason).append('\n')
@@ -221,12 +325,14 @@ class MainActivity : ComponentActivity() {
             append("Description: ").append(exit.description ?: "—").append('\n')
             append("Last VPN stage: ").append(lastStage).append('\n')
             if (trace.isNotBlank()) {
-                append("Trace:\n")
+                append("Native tombstone (decoded):\n")
                 append(trace)
             }
         }
         prefs.edit().putString("last_crash_report", report).apply()
-        val traceHint = trace.lineSequence().firstOrNull { it.contains("SIG", true) || it.contains("Fatal", true) || it.contains("panic", true) }.orEmpty()
+        val traceHint = trace.lineSequence().firstOrNull {
+            it.contains("Abort message:", true) || it.contains("Cause:", true) || it.contains("Signal:", true)
+        }.orEmpty()
         return "Android зафиксировал прошлый сбой: $reason. Последний этап VPN: $lastStage. ${exit.description ?: ""} $traceHint Нажми «Скопировать диагностику» и отправь отчёт."
     }
 
