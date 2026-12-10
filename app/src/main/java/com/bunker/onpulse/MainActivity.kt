@@ -441,7 +441,7 @@ class MainActivity : ComponentActivity() {
         return String(output.toByteArray(), Charsets.UTF_8)
     }
 
-    private fun addSubscription(rawUrl: String) {
+    private fun addSubscription(rawUrl: String, rawName: String) {
         val url = rawUrl.trim()
         if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) {
             importMessage = "Укажи ссылку подписки с https:// или http://"
@@ -461,7 +461,7 @@ class MainActivity : ComponentActivity() {
                 val content = try {
                     readSubscriptionBody(connection)
                 } finally { connection.disconnect() }
-                val sourceName = runCatching { URL(url).host }.getOrDefault("Подписка")
+                val sourceName = rawName.trim().ifBlank { runCatching { URL(url).host }.getOrDefault("Подписка") }
                 val parsed = ServerConfigParser.parse(content).map {
                     it.copy(subscriptionId = url, subscriptionName = sourceName)
                 }
@@ -674,7 +674,7 @@ private fun OnPulseApp(
     crashReportAvailable: Boolean,
     importMessage: String?,
     onImport: () -> Unit,
-    onAddSubscription: (String) -> Unit,
+    onAddSubscription: (String, String) -> Unit,
     onRefreshSubscriptions: () -> Unit,
     onDeleteUnavailable: () -> Unit,
     onRunSpeedTest: () -> Unit,
@@ -953,6 +953,7 @@ private fun ServersPanel(
     modifier: Modifier = Modifier
 ) {
     var subscriptionUrl by remember { mutableStateOf("") }
+    var subscriptionName by remember { mutableStateOf("") }
     val groupedServers = servers.groupBy { it.subscriptionId ?: "__local__" }.toSortedMap()
     var expandedGroups by remember(groupedServers.keys.toList()) { mutableStateOf(groupedServers.keys.toSet()) }
     LazyColumn(
@@ -995,6 +996,16 @@ private fun ServersPanel(
                 Text("ПОДПИСКИ · $subscriptionCount", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
+                    value = subscriptionName,
+                    onValueChange = { subscriptionName = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = !isLoadingSubscription,
+                    label = { Text("Название группы") },
+                    placeholder = { Text("Например, Основная") }
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
                     value = subscriptionUrl,
                     onValueChange = { subscriptionUrl = it },
                     modifier = Modifier.fillMaxWidth(),
@@ -1006,7 +1017,7 @@ private fun ServersPanel(
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { onAddSubscription(subscriptionUrl); subscriptionUrl = "" },
+                        onClick = { onAddSubscription(subscriptionUrl, subscriptionName); subscriptionUrl = ""; subscriptionName = "" },
                         enabled = subscriptionUrl.isNotBlank() && !isLoadingSubscription,
                         modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.buttonColors(containerColor = theme.accent)
