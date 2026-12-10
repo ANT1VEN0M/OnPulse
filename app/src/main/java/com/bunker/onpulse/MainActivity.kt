@@ -334,7 +334,6 @@ class MainActivity : ComponentActivity() {
             ?.takeIf { id -> importedServers.any { it.id == id } }
         val prefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
         val savedSubscriptionUrls = prefs.getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
-        val shouldLoadBuiltInMix = importedServers.none { it.subscriptionId == BUNKER_MIX_URL }
         subscriptionUrls = (savedSubscriptionUrls + BUNKER_MIX_URL).distinct()
         prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet()).apply()
         setContent {
@@ -388,7 +387,8 @@ class MainActivity : ComponentActivity() {
                 onRunServerCheck = { runServerCheck(autoConnect = false) }
             )
         }
-        if (shouldLoadBuiltInMix) window.decorView.post { refreshSubscriptions() }
+        // Refresh all saved feeds on every launch; stale nodes remain if the network is unavailable.
+        window.decorView.post { refreshSubscriptions() }
         trafficHandler.post(trafficTicker)
     }
 
