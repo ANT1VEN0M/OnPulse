@@ -1604,6 +1604,14 @@ private fun ServersPanel(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val uiPreferences = remember { context.getSharedPreferences("onpulse_ui", android.content.Context.MODE_PRIVATE) }
+    var favoriteServerIds by remember {
+        mutableStateOf(uiPreferences.getStringSet("favorite_server_ids", emptySet())?.toSet().orEmpty())
+    }
+    fun toggleFavorite(serverId: String) {
+        favoriteServerIds = if (serverId in favoriteServerIds) favoriteServerIds - serverId else favoriteServerIds + serverId
+        uiPreferences.edit().putStringSet("favorite_server_ids", favoriteServerIds.toSet()).apply()
+    }
     var subscriptionUrl by remember { mutableStateOf("") }
     var subscriptionName by remember { mutableStateOf("") }
     var pendingSubscriptionRemoval by remember { mutableStateOf<String?>(null) }
@@ -1976,7 +1984,11 @@ private fun ServersPanel(
                     }
                 }
                 if (groupId in expandedGroups) {
-                    items(groupServers.sortedWith(compareByDescending<ServerConfig> { testResults[it.id]?.passed == true }.thenBy { testResults[it.id]?.averageMs ?: Long.MAX_VALUE }), key = { "server_${it.id}" }) { server ->
+                    items(groupServers.sortedWith(
+                        compareByDescending<ServerConfig> { it.id in favoriteServerIds }
+                            .thenByDescending { testResults[it.id]?.passed == true }
+                            .thenBy { testResults[it.id]?.averageMs ?: Long.MAX_VALUE }
+                    ), key = { "server_${it.id}" }) { server ->
                         Row(
                             Modifier.fillMaxWidth()
                                 .clip(RoundedCornerShape(18.dp))
@@ -2012,6 +2024,13 @@ private fun ServersPanel(
                                 } else {
                                     Text(localizedText("ЕЩЁ НЕ ПРОВЕРЕН"), color = theme.muted, fontSize = 9.sp)
                                 }
+                            }
+                            TextButton(
+                                onClick = { toggleFavorite(server.id) },
+                                contentPadding = PaddingValues(horizontal = 4.dp),
+                                modifier = Modifier.widthIn(min = 30.dp)
+                            ) {
+                                Text(if (server.id in favoriteServerIds) "★" else "☆", color = if (server.id in favoriteServerIds) theme.accent else theme.muted, fontSize = 17.sp)
                             }
                             TextButton(
                                 onClick = { pendingServerRemoval = server },
