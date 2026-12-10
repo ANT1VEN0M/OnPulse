@@ -69,6 +69,10 @@ private data class EndpointResult(
 object ServerTester {
     private const val MAX_PARALLEL_REQUESTS = 12
 
+    // Keep each native Xray instance deliberately small. Thousands of
+    // simultaneous inbounds make libXray unstable on some Android devices.
+    private const val SERVERS_PER_BATCH = 96
+
     fun testAll(
         servers: List<ServerConfig>,
         targets: List<ServiceCheckTarget>,
@@ -78,46 +82,66 @@ object ServerTester {
         if (servers.isEmpty() || targets.isEmpty()) return emptyList()
 
         val results = mutableListOf<ServerTestResult>()
-        var engineRunning = false
-        var scanCompleted = false
+        val chunks = servers.chunked(SERVERS_PER_BATCH)
+        var finishedServers = 0
+        onProgress("Серверов: ${servers.size} · Сайтов на сервер: ${targets.size}")
+
+        chunks.forEachIndexed { chunkIndex, chunk ->
+            onProgress(
+                "Пакет ${chunkIndex + 1}/${chunks.size} · серверов в пакете: ${chunk.size} · " +
+                    "готово: $finishedServers/${servers.size}"
+            )
+            val chunkResults = runProbeChunk(chunk, targets) { done, total ->
+                onProgress(
+                    "Пакет ${chunkIndex + 1}/${chunks.size} · " +
+                        "серверов готово: $done/${chunk.size} · " +
+                        "общий прогресс: ${finishedServers + done}/${servers.size}"
+                )
+            }
+            results.addAll(chunkResults)
+            finishedServers += chunk.size
+        }
+
+        // Do not publish partial results if any Xray batch failed. The caller
+        // keeps the last known-good scan instead of replacing it with false negatives.
+        results.forEach(onServerResult)
+        return sortResults(results)
+    }
+
+    private fun runProbeChunk(
+        servers: List<ServerConfig>,
+        targets: List<ServiceCheckTarget>,
+        onProgress: (Int, Int) -> Unit
+    ): List<ServerTestResult> {
+        val results = mutableListOf<ServerTestResult>()
         val executor = Executors.newFixedThreadPool(MAX_PARALLEL_REQUESTS)
+        var engineStarted = false
         try {
-            onProgress("Серверов: ${servers.size} · Сайтов на сервер: ${targets.size}")
             val batch = XrayEngine.buildProbeBatchConfig(servers.map { it.raw })
             val validServerCount = batch.validIndices.size
             val totalRequests = validServerCount * targets.size
-            onProgress(
-                "Подготовлено серверов: $validServerCount/${servers.size} · HTTP-запросов: $totalRequests"
-            )
             batch.errors.forEach { (index, reason) ->
-                val result = ServerTestResult(
-                    servers[index], false, Long.MAX_VALUE,
-                    "Конфигурация отклонена: $reason",
-                    targets.associate { it.name to false }
+                results.add(
+                    ServerTestResult(
+                        servers[index], false, Long.MAX_VALUE,
+                        "Конфигурация отклонена: $reason",
+                        targets.associate { it.name to false }
+                    )
                 )
-                results.add(result)
-                onServerResult(result)
             }
-            if (batch.validIndices.isEmpty()) return sortResults(results)
+            if (batch.validIndices.isEmpty()) return results
 
-            // Do not turn a global Xray startup failure into hundreds of
-            // misleading "dead server" results. A failed batch says nothing
-            // about the individual subscriptions.
             XrayEngine.startProbeBatch(batch.config)
-            engineRunning = true
-            // runXray returning does not guarantee that every local SOCKS
-            // inbound is already listening, especially after a previous VPN
-            // session has just stopped. Never classify servers while the
-            // shared probe engine is still bringing its listeners up.
+            engineStarted = true
             waitForProbeListeners(batch.validIndices)
 
             val completion = ExecutorCompletionService<EndpointResult>(executor)
             var submitted = 0
             servers.forEachIndexed { index, _ ->
                 if (index !in batch.validIndices) return@forEachIndexed
-                val proxyPort = 20000 + index
+                val port = 20000 + index
                 targets.forEach { target ->
-                    completion.submit(Callable { checkEndpoint(index, target.name, target.url, proxyPort) })
+                    completion.submit(Callable { checkEndpoint(index, target.name, target.url, port) })
                     submitted++
                 }
             }
@@ -125,88 +149,78 @@ object ServerTester {
             val collected = mutableMapOf<Int, MutableList<EndpointResult>>()
             var completedServers = 0
             repeat(submitted) { completed ->
-                val result = runCatching { completion.take().get() }.getOrElse {
+                val endpoint = runCatching { completion.take().get() }.getOrElse {
                     EndpointResult(-1, "Проверка", null, it.message ?: "Ошибка потока")
                 }
-                if (result.serverIndex >= 0) {
-                    val checks = collected.getOrPut(result.serverIndex) { mutableListOf() }
-                    checks.add(result)
+                if (endpoint.serverIndex >= 0) {
+                    val checks = collected.getOrPut(endpoint.serverIndex) { mutableListOf() }
+                    checks.add(endpoint)
                     if (checks.size == targets.size) {
-                        val server = servers[result.serverIndex]
+                        // Check the exact listener used by this server after its
+                        // HTTP work. This catches disappearing inbounds during a scan.
+                        if (!runCatching { XrayEngine.isRunning() }.getOrDefault(false)) {
+                            throw IllegalStateException(
+                                "Проверочный Xray завершился во время проверки сервера #${endpoint.serverIndex + 1}."
+                            )
+                        }
+                        val port = 20000 + endpoint.serverIndex
+                        if (!isSocksReady(port)) {
+                            throw IllegalStateException(
+                                "Проверочный Xray потерял SOCKS-порт $port во время проверки сервера #${endpoint.serverIndex + 1}."
+                            )
+                        }
+
+                        val server = servers[endpoint.serverIndex]
                         val times = checks.mapNotNull { it.elapsedMs }
                         val failures = checks.filter { it.failure != null }
                         val passed = failures.isEmpty() && times.size == targets.size
-                        val serviceResults = targets.associate { target ->
-                            target.name to checks.any { it.service == target.name && it.failure == null }
-                        }
-                        val serverResult = ServerTestResult(
-                            server = server,
-                            passed = passed,
-                            averageMs = if (times.size == targets.size) times.average().toLong() else Long.MAX_VALUE,
-                            detail = if (passed) "Все сервисы доступны"
-                                else failures.joinToString("; ") { it.failure.orEmpty() }.ifBlank { "Не все сервисы ответили" },
-                            serviceResults = serviceResults
+                        results.add(
+                            ServerTestResult(
+                                server = server,
+                                passed = passed,
+                                averageMs = if (times.size == targets.size) times.average().toLong() else Long.MAX_VALUE,
+                                detail = if (passed) "Все сервисы доступны"
+                                    else failures.joinToString("; ") { it.failure.orEmpty() }
+                                        .ifBlank { "Не все сервисы ответили" },
+                                serviceResults = targets.associate { target ->
+                                    target.name to checks.any { it.service == target.name && it.failure == null }
+                                }
+                            )
                         )
-                        results.add(serverResult)
                         completedServers++
                     }
                 }
                 if ((completed + 1) % 4 == 0 || completed == submitted - 1) {
-                    onProgress(
-                        "Серверов готово: $completedServers/$validServerCount · " +
-                            "HTTP-запросы: ${completed + 1}/$submitted"
-                    )
+                    onProgress(completedServers, validServerCount)
                 }
             }
 
-            // If every request failed while connecting to the local SOCKS
-            // listeners, the probe engine died or its listeners disappeared.
-            // That is an infrastructure failure, not evidence that every
-            // remote server is dead. Keep the previous results untouched.
             val endpointResults = collected.values.flatten()
             val allFailedAtLocalProxy = endpointResults.isNotEmpty() &&
-                endpointResults.all { result ->
-                    result.elapsedMs == null && isLocalProxyFailure(result.failure.orEmpty())
-                }
+                endpointResults.all { it.elapsedMs == null && isLocalProxyFailure(it.failure.orEmpty()) }
             if (allFailedAtLocalProxy) {
                 throw IllegalStateException(
-                    "Проверочный Xray потерял локальные SOCKS-порты. Серверы не признаны мёртвыми."
+                    "Все запросы упёрлись в локальный SOCKS-прокси. Результаты пакета отброшены."
                 )
             }
-
-            // Publish per-server results only after the shared probe batch has
-            // completed and passed the infrastructure checks above.
-            for (result: ServerTestResult in results) {
-                val serverIndex: Int = servers.indexOf(result.server)
-                if (serverIndex >= 0 && collected.containsKey(serverIndex)) {
-                    onServerResult(result)
-                }
-            }
-            scanCompleted = true
+            return results
         } catch (error: Exception) {
-            if (!scanCompleted) {
-                throw IllegalStateException(
-                    "Проверка Xray прервалась. Результаты не засчитаны, серверы не признаны мёртвыми: ${error.message ?: error.javaClass.simpleName}",
-                    error
-                )
-            }
-            val reason = error.message ?: error.javaClass.simpleName
-            servers.forEach { server ->
-                if (results.none { it.server.id == server.id }) {
-                    val failed = ServerTestResult(
-                        server, false, Long.MAX_VALUE, "Ошибка проверки: $reason",
-                        targets.associate { it.name to false }
-                    )
-                    results.add(failed)
-                    onServerResult(failed)
-                }
-            }
+            throw IllegalStateException(
+                "Пакет проверки прерван; серверы этого пакета не признаны мёртвыми: " +
+                    (error.message ?: error.javaClass.simpleName),
+                error
+            )
         } finally {
             executor.shutdownNow()
-            if (engineRunning) XrayEngine.stop()
+            if (engineStarted) {
+                // A failed native stop must abort the whole scan. Never start the
+                // next chunk while listeners from this chunk may still exist.
+                XrayEngine.stop()
+                check(!XrayEngine.isRunning()) {
+                    "Xray не остановился после пакета проверки; следующий пакет заблокирован."
+                }
+            }
         }
-
-        return sortResults(results)
     }
 
     private fun waitForProbeListeners(validIndices: Set<Int>) {
