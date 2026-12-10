@@ -177,7 +177,12 @@ object ServerTester {
 
             // Publish per-server results only after the shared probe batch has
             // completed and passed the infrastructure checks above.
-            results.filter { it.server.id in collected.keys }.forEach(onServerResult)
+            for (result: ServerTestResult in results) {
+                val serverIndex: Int = servers.indexOf(result.server)
+                if (serverIndex >= 0 && collected.containsKey(serverIndex)) {
+                    onServerResult(result)
+                }
+            }
             scanCompleted = true
         } catch (error: Exception) {
             if (!scanCompleted) {
