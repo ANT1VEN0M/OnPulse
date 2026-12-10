@@ -416,6 +416,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             val runtimeMessage by VpnStatus.message.collectAsState()
             val connected by VpnStatus.connected.collectAsState()
+            val batteryPrefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
+            val batteryManager = getSystemService(android.os.PowerManager::class.java)
+            var showBatteryPrompt by remember {
+                mutableStateOf(
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                        !batteryManager.isIgnoringBatteryOptimizations(packageName) &&
+                        !batteryPrefs.getBoolean("battery_prompt_seen", false)
+                )
+            }
             var selectedTheme by remember { mutableIntStateOf(
                 getSharedPreferences("onpulse_ui", MODE_PRIVATE).getInt("theme", 0).coerceIn(0, themes.lastIndex)
             ) }
@@ -499,7 +508,21 @@ class MainActivity : ComponentActivity() {
                     getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putBoolean("auto_mode", enabled).apply()
                 },
                 onVpnAction = { if (connected) stopVpn() else if (autoMode) requestVpnPermission() else requestSelectedVpn() },
-                onRunServerCheck = { runServerCheck(autoConnect = false) }
+                onRunServerCheck = { runServerCheck(autoConnect = false) },
+                showBatteryPrompt = showBatteryPrompt,
+                onDismissBatteryPrompt = {
+                    batteryPrefs.edit().putBoolean("battery_prompt_seen", true).apply()
+                    showBatteryPrompt = false
+                },
+                onRequestBatteryExemption = {
+                    val request = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                        .setData(Uri.parse("package:$packageName"))
+                    runCatching { startActivity(request) }.onFailure {
+                        startActivity(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                    }
+                    batteryPrefs.edit().putBoolean("battery_prompt_seen", true).apply()
+                    showBatteryPrompt = false
+                }
             )
         }
         // Refresh all saved feeds on every launch; stale nodes remain if the network is unavailable.
@@ -1019,7 +1042,10 @@ private fun OnPulseApp(
     onRunServerCheck: () -> Unit,
     onConnectSelected: () -> Unit,
     onCopyCrashReport: () -> Unit,
-    onVpnAction: () -> Unit
+    onVpnAction: () -> Unit,
+    showBatteryPrompt: Boolean,
+    onDismissBatteryPrompt: () -> Unit,
+    onRequestBatteryExemption: () -> Unit
 ) {
     val animatedAccent by animateColorAsState(
         targetValue = baseTheme.accent,
@@ -1050,6 +1076,25 @@ private fun OnPulseApp(
         onBackground = theme.text,
         onSurface = theme.text
     )) {
+        if (showBatteryPrompt) {
+            AlertDialog(
+                onDismissRequest = onDismissBatteryPrompt,
+                title = { Text("Разрешить работу в фоне?") },
+                text = {
+                    Text("Чтобы VPN не отключался в фоне и после блокировки экрана, Android может ограничивать OnPulse. Рекомендуем разрешить работу без ограничений батареи. Это немного увеличит расход аккумулятора.")
+                },
+                confirmButton = {
+                    TextButton(onClick = onRequestBatteryExemption) {
+                        Text("НАСТРОИТЬ", color = theme.accent)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = onDismissBatteryPrompt) {
+                        Text("ПОЗЖЕ", color = theme.muted)
+                    }
+                }
+            )
+        }
         Box(Modifier.fillMaxSize()) {
             if (wallpaper != null) {
                 Image(
