@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1612,8 +1613,8 @@ private fun ServersPanel(
     var subscriptionsExpanded by remember { mutableStateOf(false) }
     var communityCatalogExpanded by remember { mutableStateOf(false) }
     var autoRefreshHours by remember { mutableIntStateOf(context.getSharedPreferences("onpulse_ui", android.content.Context.MODE_PRIVATE).getInt("subscription_refresh_hours", 0)) }
-    var serverSearch by remember { mutableStateOf("") }
-    var serverFilter by remember { mutableStateOf("Все") }
+    var serverSearch by rememberSaveable { mutableStateOf("") }
+    var serverFilter by rememberSaveable { mutableStateOf("Все") }
     val visibleServers = servers.filter { server ->
         // Disabled subscription groups are hidden from the active server list.
         if (server.subscriptionId in disabledSubscriptionUrls) return@filter false
