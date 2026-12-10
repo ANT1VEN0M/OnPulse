@@ -806,6 +806,22 @@ class MainActivity : ComponentActivity() {
         importMessage = if (url in disabledSubscriptionUrls) "Подписка отключена: её серверы исключены из проверки и авто-выбора." else "Подписка включена."
     }
 
+    private fun clearServerPreferences(serverIds: Set<String>) {
+        if (serverIds.isEmpty()) return
+        val prefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
+        val favorites = prefs.getStringSet("favorite_server_ids", emptySet()).orEmpty().toMutableSet()
+        favorites.removeAll(serverIds)
+        val names = runCatching {
+            val json = org.json.JSONObject(prefs.getString("server_name_overrides", "{}") ?: "{}")
+            serverIds.forEach { json.remove(it) }
+            json.toString()
+        }.getOrDefault("{}")
+        prefs.edit()
+            .putStringSet("favorite_server_ids", favorites)
+            .putString("server_name_overrides", names)
+            .apply()
+    }
+
     private fun removeSubscription(url: String) {
         if (VpnStatus.connected.value) {
             importMessage = "Отключи VPN перед удалением подписки."
@@ -822,6 +838,7 @@ class MainActivity : ComponentActivity() {
             .putStringSet("subscription_urls", subscriptionUrls.toSet())
             .putStringSet("disabled_subscription_urls", disabledSubscriptionUrls).apply()
         val removedIds = importedServers.filter { it.subscriptionId == url }.map { it.id }.toSet()
+        clearServerPreferences(removedIds)
         val selectedServerWasRemoved = selectedServerId?.let { it in removedIds } == true
         val remainingServers = importedServers.filterNot { it.subscriptionId == url }
         saveServers(remainingServers)
@@ -925,6 +942,7 @@ class MainActivity : ComponentActivity() {
             importMessage = "Отключи VPN перед удалением сервера."
             return
         }
+        clearServerPreferences(setOf(serverId))
         saveServers(importedServers.filterNot { it.id == serverId })
         testResults = testResults - serverId
         if (selectedServerId == serverId) {
@@ -937,6 +955,7 @@ class MainActivity : ComponentActivity() {
     private fun deleteUnavailable() {
         val ids = testResults.values.filter { !it.passed }.map { it.server.id }.toSet()
         if (ids.isEmpty()) return
+        clearServerPreferences(ids)
         saveServers(importedServers.filterNot { it.id in ids })
         testResults = testResults.filterKeys { it !in ids }
         importMessage = "Удалено недоступных серверов: ${ids.size}"
