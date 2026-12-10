@@ -79,7 +79,7 @@ object ServerTester {
 
         val results = mutableListOf<ServerTestResult>()
         var engineRunning = false
-        var probeStarted = false
+        var scanCompleted = false
         val executor = Executors.newFixedThreadPool(MAX_PARALLEL_REQUESTS)
         try {
             onProgress("Серверов: ${servers.size} · Сайтов на сервер: ${targets.size}")
@@ -110,7 +110,6 @@ object ServerTester {
             // session has just stopped. Never classify servers while the
             // shared probe engine is still bringing its listeners up.
             waitForProbeListeners(batch.validIndices)
-            probeStarted = true
 
             val completion = ExecutorCompletionService<EndpointResult>(executor)
             var submitted = 0
@@ -149,7 +148,6 @@ object ServerTester {
                             serviceResults = serviceResults
                         )
                         results.add(serverResult)
-                        onServerResult(serverResult)
                         completedServers++
                     }
                 }
@@ -160,10 +158,31 @@ object ServerTester {
                     )
                 }
             }
-        } catch (error: Exception) {
-            if (!probeStarted) {
+
+            // If every request failed while connecting to the local SOCKS
+            // listeners, the probe engine died or its listeners disappeared.
+            // That is an infrastructure failure, not evidence that every
+            // remote server is dead. Keep the previous results untouched.
+            val endpointResults = collected.values.flatten()
+            val allFailedAtLocalProxy = endpointResults.isNotEmpty() &&
+                endpointResults.all { result ->
+                    result.elapsedMs == null &&
+                        result.failure.orEmpty().contains("127.0.0.1")
+                }
+            if (allFailedAtLocalProxy) {
                 throw IllegalStateException(
-                    "Проверочный Xray не запустился. Серверы не признаны мёртвыми: ${error.message ?: error.javaClass.simpleName}",
+                    "Проверочный Xray потерял локальные SOCKS-порты. Серверы не признаны мёртвыми."
+                )
+            }
+
+            // Publish per-server results only after the shared probe batch has
+            // completed and passed the infrastructure checks above.
+            results.filter { it.server.id in collected.keys }.forEach(onServerResult)
+            scanCompleted = true
+        } catch (error: Exception) {
+            if (!scanCompleted) {
+                throw IllegalStateException(
+                    "Проверка Xray прервалась. Результаты не засчитаны, серверы не признаны мёртвыми: ${error.message ?: error.javaClass.simpleName}",
                     error
                 )
             }
