@@ -299,7 +299,7 @@ class MainActivity : ComponentActivity() {
             ?.takeIf { id -> importedServers.any { it.id == id } }
         val prefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
         val savedSubscriptionUrls = prefs.getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
-        val shouldLoadBuiltInMix = BUNKER_MIX_URL !in savedSubscriptionUrls
+        val shouldLoadBuiltInMix = importedServers.none { it.subscriptionId == BUNKER_MIX_URL }
         subscriptionUrls = (savedSubscriptionUrls + BUNKER_MIX_URL).distinct()
         prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet()).apply()
         setContent {
@@ -633,14 +633,18 @@ class MainActivity : ComponentActivity() {
                 if (best == null) {
                     val reason = passed.firstOrNull()?.detail ?: "Проверка не вернула результатов"
                     VpnStatus.update("Нет прошедших серверов (${passed.size}/${candidates.size}). Причина: $reason", false)
-                } else {
+                } else if (autoConnect) {
                     selectedServerId = best.server.id
-                    if (autoConnect) {
-                        VpnStatus.update("Сервер: ${best.server.name} · ${best.averageMs} мс. Подключение…", false)
-                        startVpn(best.server.raw)
-                    } else {
-                        VpnStatus.update("Проверка завершена. Живых серверов: ${passed.count { it.passed }}. Выбери сервер и нажми Пуск.", false)
+                    getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putString("selected_server_id", best.server.id).apply()
+                    VpnStatus.update("Сервер: ${best.server.name} · ${best.averageMs} мс. Подключение…", false)
+                    startVpn(best.server.raw)
+                } else {
+                    // A manual scan must not silently replace the server the user selected.
+                    if (selectedServerId == null || candidates.none { it.id == selectedServerId }) {
+                        selectedServerId = best.server.id
+                        getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putString("selected_server_id", best.server.id).apply()
                     }
+                    VpnStatus.update("Проверка завершена. Живых серверов: ${passed.count { it.passed }}. Выбранный сервер сохранён — нажми Пуск, если он прошёл проверку.", false)
                 }
             } catch (error: Throwable) {
                 VpnStatus.update("Ошибка проверки: ${error.message ?: "неизвестная ошибка"}", false)
