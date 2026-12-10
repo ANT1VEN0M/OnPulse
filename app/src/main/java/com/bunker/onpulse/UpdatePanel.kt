@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -158,7 +159,7 @@ private fun downloadVerifiedApk(context: Context, release: OnPulseRelease): File
                     digestEngine.update(buffer, 0, count)
                 }
             }
-            val digest = digestEngine.digest().joinToString("") { "%02x".format(it) }
+            val digest = digestEngine.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
             require(digest == release.sha256) { "Контрольная сумма APK не совпала. Установка отменена." }
             val archive = context.packageManager.getPackageArchiveInfo(partial.absolutePath, 0)
                 ?: error("Файл не является Android-приложением")
