@@ -678,7 +678,9 @@ class MainActivity : ComponentActivity() {
                 )
                 runOnUiThread { testResults = passed.associateBy { it.server.id } }
                 val preferred = selectedServerId?.let { id -> passed.firstOrNull { it.server.id == id && it.passed } }
-                val best = preferred ?: passed.firstOrNull { it.passed }
+                // Auto mode always picks the fastest passing server; manual mode keeps the user's selection.
+                val best = if (autoConnect) passed.firstOrNull { it.passed }
+                    else preferred ?: passed.firstOrNull { it.passed }
                 if (best == null) {
                     val reason = passed.firstOrNull()?.detail ?: "Проверка не вернула результатов"
                     VpnStatus.update("Нет прошедших серверов (${passed.size}/${candidates.size}). Причина: $reason", false)
