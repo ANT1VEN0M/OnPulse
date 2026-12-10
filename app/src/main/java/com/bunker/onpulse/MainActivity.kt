@@ -651,8 +651,16 @@ class MainActivity : ComponentActivity() {
             .putStringSet("subscription_urls", subscriptionUrls.toSet())
             .putStringSet("disabled_subscription_urls", disabledSubscriptionUrls).apply()
         val removedIds = importedServers.filter { it.subscriptionId == url }.map { it.id }.toSet()
-        saveServers(importedServers.filterNot { it.subscriptionId == url })
+        val remainingServers = importedServers.filterNot { it.subscriptionId == url }
+        saveServers(remainingServers)
         testResults = testResults.filterKeys { it !in removedIds }
+        if (selectedServerId in removedIds) {
+            selectedServerId = remainingServers.firstOrNull()?.id
+            getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().apply {
+                if (selectedServerId == null) remove("selected_server_id")
+                else putString("selected_server_id", selectedServerId)
+            }.apply()
+        }
         importMessage = "Подписка удалена вместе с её серверами."
     }
 
