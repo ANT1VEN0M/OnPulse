@@ -280,6 +280,9 @@ class MainActivity : ComponentActivity() {
         }
         permissionGranted = VpnService.prepare(this) == null
         readPreviousProcessExit()?.let { VpnStatus.update(it, false) }
+        // Start a filtered reader for this process before the user retries VPN.
+        // The previous run's file is consumed by readPreviousProcessExit first.
+        CrashLogCollector.start(this)
         crashReportAvailable = getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE).contains("last_crash_report")
         importedServers = ServerConfigStore.load(getSharedPreferences("onpulse_ui", MODE_PRIVATE))
         selectedServerId = importedServers.firstOrNull()?.id
@@ -368,6 +371,7 @@ class MainActivity : ComponentActivity() {
         val trace = runCatching {
             exit.traceInputStream?.use { input -> decodeNativeTombstone(input.readBytes()) }.orEmpty()
         }.getOrDefault("Не удалось разобрать native tombstone")
+        val logcat = CrashLogCollector.readPrevious(this)
         val report = buildString {
             append("OnPulse previous process exit\n")
             append("Reason: ").append(reason).append('\n')
@@ -378,6 +382,12 @@ class MainActivity : ComponentActivity() {
             if (trace.isNotBlank()) {
                 append("Native tombstone (decoded):\n")
                 append(trace)
+            }
+            if (logcat.isNotBlank()) {
+                append("\nFiltered app logcat (last run):\n")
+                append(logcat)
+            } else {
+                append("\nFiltered app logcat: empty or unavailable. Check capture status on next report.\n")
             }
         }
         prefs.edit().putString("last_crash_report", report).apply()
