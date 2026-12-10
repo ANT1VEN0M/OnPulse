@@ -240,8 +240,7 @@ object ServerTester {
 
     private fun sortResults(results: List<ServerTestResult>): List<ServerTestResult> =
         results.sortedWith(compareByDescending<ServerTestResult> { it.passed }.thenBy { it.averageMs })
-    private fun sortResults(results: List<ServerTestResult>): List<ServerTestResult> =
-        results.sortedWith(compareByDescending<ServerTestResult> { it.passed }.thenBy { it.averageMs })
+
 
     private fun checkEndpoint(
         serverIndex: Int,
