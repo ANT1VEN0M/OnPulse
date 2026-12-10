@@ -654,7 +654,7 @@ class MainActivity : ComponentActivity() {
         val remainingServers = importedServers.filterNot { it.subscriptionId == url }
         saveServers(remainingServers)
         testResults = testResults.filterKeys { it !in removedIds }
-        if (selectedServerId in removedIds) {
+        if (selectedServerId?.let { it in removedIds } == true) {
             selectedServerId = remainingServers.firstOrNull()?.id
             getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().apply {
                 if (selectedServerId == null) remove("selected_server_id")
