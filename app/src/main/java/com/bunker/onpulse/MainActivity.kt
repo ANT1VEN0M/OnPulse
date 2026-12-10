@@ -364,6 +364,7 @@ class MainActivity : ComponentActivity() {
                 serviceTargets = serviceTargets,
                 onServiceTargetsChange = { updated ->
                     serviceTargets = updated
+                    testResults = emptyMap()
                     saveServiceTargets(prefs, updated)
                 },
                 subscriptionCount = subscriptionUrls.size,
