@@ -1746,7 +1746,7 @@ private fun ServersPanel(
                     TextButton(onClick = {
                         autoRefreshHours = when (autoRefreshHours) { 0 -> 6; 6 -> 12; 12 -> 24; else -> 0 }
                         context.getSharedPreferences("onpulse_ui", android.content.Context.MODE_PRIVATE).edit().putInt("subscription_refresh_hours", autoRefreshHours).apply()
-                        SubscriptionRefreshScheduler.configure(context, autoRefreshHours)
+                        SubscriptionRefreshScheduler.configure(context, autoRefreshHours, replaceExisting = true)
                     }) { Text(if (autoRefreshHours == 0) "ВЫКЛ" else "КАЖДЫЕ ${autoRefreshHours}Ч", color = theme.accent, fontSize = 9.sp) }
                 }
                 if (subscriptionUrls.isEmpty()) {
