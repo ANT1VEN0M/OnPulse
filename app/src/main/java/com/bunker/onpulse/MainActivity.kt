@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
+import java.net.HttpURLConnection
+import java.net.URL
 
 private data class PulseTheme(
     val name: String,
@@ -68,6 +70,9 @@ class MainActivity : ComponentActivity() {
     private var pendingConfig: String? = null
     @Volatile private var isTestingServers = false
     private var importMessage by mutableStateOf<String?>(null)
+    private var testResults by mutableStateOf<Map<String, ServerTestResult>>(emptyMap())
+    private var subscriptionUrls by mutableStateOf<List<String>>(emptyList())
+    private var isLoadingSubscription by mutableStateOf(false)
     private val configPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             runCatching {
@@ -107,6 +112,7 @@ class MainActivity : ComponentActivity() {
         permissionGranted = VpnService.prepare(this) == null
         importedServers = ServerConfigStore.load(getSharedPreferences("onpulse_ui", MODE_PRIVATE))
         selectedServerId = importedServers.firstOrNull()?.id
+        subscriptionUrls = getSharedPreferences("onpulse_ui", MODE_PRIVATE).getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
         setContent {
             val runtimeMessage by VpnStatus.message.collectAsState()
             val connected by VpnStatus.connected.collectAsState()
@@ -128,9 +134,15 @@ class MainActivity : ComponentActivity() {
                 message = runtimeMessage,
                 servers = importedServers,
                 selectedServerId = selectedServerId,
+                testResults = testResults,
+                subscriptionCount = subscriptionUrls.size,
+                isLoadingSubscription = isLoadingSubscription,
                 onServerSelected = { selectedServerId = it },
                 importMessage = importMessage,
                 onImport = ::pickConfigFile,
+                onAddSubscription = ::addSubscription,
+                onRefreshSubscriptions = ::refreshSubscriptions,
+                onDeleteUnavailable = ::deleteUnavailable,
                 onVpnAction = { if (connected) stopVpn() else requestVpnPermission() }
             )
         }
@@ -167,6 +179,7 @@ class MainActivity : ComponentActivity() {
                 val passed = ServerTester.testAll(candidates) { status ->
                     VpnStatus.update(status, false)
                 }
+                runOnUiThread { testResults = passed.associateBy { it.server.id } }
                 val best = passed.firstOrNull { it.passed }
                 if (best == null) {
                     val reason = passed.firstOrNull()?.detail ?: "Проверка не вернула результатов"
@@ -210,8 +223,14 @@ private fun OnPulseApp(
     servers: List<ServerConfig>,
     selectedServerId: String?,
     onServerSelected: (String) -> Unit,
+    testResults: Map<String, ServerTestResult>,
+    subscriptionCount: Int,
+    isLoadingSubscription: Boolean,
     importMessage: String?,
     onImport: () -> Unit,
+    onAddSubscription: (String) -> Unit,
+    onRefreshSubscriptions: () -> Unit,
+    onDeleteUnavailable: () -> Unit,
     onVpnAction: () -> Unit
 ) {
     MaterialTheme(colorScheme = darkColorScheme(
@@ -268,7 +287,7 @@ private fun OnPulseApp(
                 Spacer(Modifier.height(22.dp))
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (selectedTab == 1) {
-                        ServersPanel(theme, servers, selectedServerId, onServerSelected, importMessage, onImport, Modifier.fillMaxSize())
+                        ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, Modifier.fillMaxSize())
                     } else {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             when (selectedTab) {
@@ -376,10 +395,17 @@ private fun ServersPanel(
     servers: List<ServerConfig>,
     selectedServerId: String?,
     onServerSelected: (String) -> Unit,
+    testResults: Map<String, ServerTestResult>,
+    subscriptionCount: Int,
+    isLoadingSubscription: Boolean,
     importMessage: String?,
     onImport: () -> Unit,
+    onAddSubscription: (String) -> Unit,
+    onRefreshSubscriptions: () -> Unit,
+    onDeleteUnavailable: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var subscriptionUrl by remember { mutableStateOf("") }
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(top = 30.dp, bottom = 20.dp),
@@ -412,7 +438,7 @@ private fun ServersPanel(
                 }
             }
         } else {
-            items(servers, key = { it.id }) { server ->
+            items(servers.sortedBy { testResults[it.id]?.averageMs ?: Long.MAX_VALUE }, key = { it.id }) { server ->
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
