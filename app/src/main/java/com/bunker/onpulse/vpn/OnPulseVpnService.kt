@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import androidx.core.app.NotificationCompat
@@ -30,6 +31,8 @@ class OnPulseVpnService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
     private var engineStarted = false
     private val lock = Any()
+    // Latest command wins: a delayed START must never resurrect a tunnel after STOP.
+    private val commandGeneration = AtomicLong(0L)
     private val healthExecutor = Executors.newSingleThreadScheduledExecutor()
     private var healthTask: ScheduledFuture<*>? = null
     private var consecutiveEngineMisses = 0
@@ -37,7 +40,8 @@ class OnPulseVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            stopTunnel()
+            val generation = commandGeneration.incrementAndGet()
+            Thread { stopTunnel(generation, startId) }.start()
             return START_NOT_STICKY
         }
 
@@ -56,18 +60,20 @@ class OnPulseVpnService : VpnService() {
             return START_NOT_STICKY
         }
 
+        val generation = commandGeneration.incrementAndGet()
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
             .putString(KEY_LAST_CONFIG, raw)
             .apply()
 
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification("Запуск VPN…"))
-        Thread { startTunnel(raw) }.start()
+        Thread { startTunnel(raw, generation, startId) }.start()
         return START_STICKY
     }
 
-    private fun startTunnel(raw: String) {
+    private fun startTunnel(raw: String, generation: Long, startId: Int) {
         synchronized(lock) {
+            if (generation != commandGeneration.get()) return
             if (engineStarted) return
             try {
                 VpnStatus.update("Подготовка защищённого туннеля…", false)
@@ -120,7 +126,7 @@ class OnPulseVpnService : VpnService() {
                     false
                 )
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                stopSelfResult(startId)
             }
         }
     }
@@ -183,8 +189,10 @@ class OnPulseVpnService : VpnService() {
         Log.i("OnPulse-VPN", "STAGE: $stage")
     }
 
-    private fun stopTunnel() {
+    private fun stopTunnel(expectedGeneration: Long? = null, startId: Int? = null) {
+        if (expectedGeneration == null) commandGeneration.incrementAndGet()
         synchronized(lock) {
+            if (expectedGeneration != null && expectedGeneration != commandGeneration.get()) return
             stopHealthMonitorLocked()
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .remove(KEY_LAST_CONFIG)
@@ -196,7 +204,7 @@ class OnPulseVpnService : VpnService() {
             tun = null
             VpnStatus.update("VPN отключён", false)
             stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (startId != null) stopSelfResult(startId) else stopSelf()
         }
     }
 
