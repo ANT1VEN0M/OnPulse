@@ -485,7 +485,7 @@ class MainActivity : ComponentActivity() {
                 importMessage = importMessage,
                 onImport = ::pickConfigFile,
                 onAddSubscription = ::addSubscription,
-                onRefreshSubscriptions = ::refreshSubscriptions,
+                onRefreshSubscriptions = { refreshSubscriptions() },
                 onRefreshSubscription = ::refreshSingleSubscription,
                 onToggleSubscription = ::toggleSubscription,
                 onRemoveSubscription = ::removeSubscription,
