@@ -651,10 +651,11 @@ class MainActivity : ComponentActivity() {
             .putStringSet("subscription_urls", subscriptionUrls.toSet())
             .putStringSet("disabled_subscription_urls", disabledSubscriptionUrls).apply()
         val removedIds = importedServers.filter { it.subscriptionId == url }.map { it.id }.toSet()
+        val selectedServerWasRemoved = selectedServerId?.let { it in removedIds } == true
         val remainingServers = importedServers.filterNot { it.subscriptionId == url }
         saveServers(remainingServers)
         testResults = testResults.filterKeys { it !in removedIds }
-        if (selectedServerId?.let { it in removedIds } == true) {
+        if (selectedServerWasRemoved) {
             selectedServerId = remainingServers.firstOrNull()?.id
             getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().apply {
                 if (selectedServerId == null) remove("selected_server_id")
