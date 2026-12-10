@@ -805,7 +805,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun OnPulseApp(
-    theme: PulseTheme,
+    baseTheme: PulseTheme,
     selectedTheme: Int,
     customAccentHex: String,
     onCustomAccentHexChange: (String) -> Unit,
@@ -846,11 +846,11 @@ private fun OnPulseApp(
     onVpnAction: () -> Unit
 ) {
     val animatedAccent by animateColorAsState(
-        targetValue = theme.accent,
+        targetValue = baseTheme.accent,
         animationSpec = tween(durationMillis = 420),
         label = "theme-accent"
     )
-    val theme = theme.copy(accent = animatedAccent, accentSoft = animatedAccent.copy(alpha = 0.30f))
+    val theme = baseTheme.copy(accent = animatedAccent, accentSoft = animatedAccent.copy(alpha = 0.30f))
     val context = LocalContext.current
     val wallpaper = remember(wallpaperUri) {
         wallpaperUri?.let { uri ->
@@ -937,7 +937,7 @@ private fun OnPulseApp(
                                 2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
                                 else -> {
                                     ThemePanel(
-                                        theme = theme,
+                                        baseTheme = theme,
                                         selected = selectedTheme,
                                         onSelect = onThemeSelected,
                                         customAccentHex = customAccentHex,
