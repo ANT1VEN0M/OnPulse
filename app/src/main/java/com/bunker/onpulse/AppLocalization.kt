@@ -446,13 +446,39 @@ fun localizedRuntimeMessage(source: String): String {
             "Проверяю задержку…" to "Gecikme kontrol ediliyor…",
             "Измеряю загрузку…" to "İndirme hızı ölçülüyor…",
             "Измеряю отдачу…" to "Yükleme hızı ölçülüyor…",
-            "Сервер теста не yanıt verdi" to "Test sunucusu yanıt vermedi",
+            "Сервер теста не ответил" to "Test sunucusu yanıt vermedi",
             "Не удалось загрузить тестовый файл" to "Test dosyası indirilemedi",
             "Сервер не принял тест загрузки" to "Sunucu yükleme testini kabul etmedi",
             "Недостаточно данных для измерения скорости" to "Hız ölçümü için yeterli veri yok"
         )
     }
     runtimeTranslations[source]?.let { return it }
+    if (source.startsWith("Ошибка libXray: ")) {
+        val prefix = when (language) { "en" -> "libXray error: "; "de" -> "libXray-Fehler: "; else -> "libXray hatası: " }
+        return source.replace("Ошибка libXray: ", prefix)
+    }
+    if (source.startsWith("Ошибка запуска · этап: ")) {
+        val prefix = when (language) { "en" -> "Startup error · stage: "; "de" -> "Startfehler · Phase: "; else -> "Başlatma hatası · aşama: " }
+        return source.replace("Ошибка запуска · этап: ", prefix)
+    }
+    if (source.startsWith("Ошибка остановки Xray: ")) {
+        val prefix = when (language) { "en" -> "Xray shutdown error: "; "de" -> "Fehler beim Beenden von Xray: "; else -> "Xray durdurma hatası: " }
+        return source.replace("Ошибка остановки Xray: ", prefix)
+    }
+    if (source.startsWith("TUN создан, fd=")) {
+        val prefix = when (language) { "en" -> "TUN created, fd="; "de" -> "TUN erstellt, fd="; else -> "TUN oluşturuldu, fd=" }
+        return source.replace("TUN создан, fd=", prefix)
+    }
+    if (source.startsWith("Неизвестный режим маршрутизации: ")) {
+        val prefix = when (language) { "en" -> "Unknown routing mode: "; "de" -> "Unbekannter Routing-Modus: "; else -> "Bilinmeyen yönlendirme modu: " }
+        return source.replace("Неизвестный режим маршрутизации: ", prefix)
+    }
+    if (source.startsWith("Частично доступен: ")) {
+        val prefix = when (language) { "en" -> "Partially reachable: "; "de" -> "Teilweise erreichbar: "; else -> "Kısmen erişilebilir: " }
+        return source.replace("Частично доступен: ", prefix).replace(" проверок", when (language) { "en" -> " checks"; "de" -> " Prüfungen"; else -> " kontrol" })
+    }
+    if (source == "Все сервисы доступны") return when (language) { "en" -> "All services reachable"; "de" -> "Alle Dienste erreichbar"; else -> "Tüm hizmetlere erişiliyor" }
+    if (source == "Нет успешных ответов") return when (language) { "en" -> "No successful responses"; "de" -> "Keine erfolgreichen Antworten"; else -> "Başarılı yanıt yok" }
     translations[source]?.let { return it }
     if (source.startsWith("Проверка серверов:")) {
         val prefix = when (language) { "en" -> "Server check:"; "de" -> "Serverprüfung:"; else -> "Sunucu kontrolü:" }
