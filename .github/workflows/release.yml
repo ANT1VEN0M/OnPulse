@@ -82,8 +82,8 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          VERSION_CODE="$(sed -n 's/.*versionCode = \\([0-9][0-9]*\\).*/\\1/p' app/build.gradle.kts | head -1)"
-          VERSION_NAME="$(sed -n 's/.*versionName = \"\\([^\"]*\\)\".*/\\1/p' app/build.gradle.kts | head -1)"
+          VERSION_CODE="$(sed -n 's/.*versionCode = \([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -1)"
+          VERSION_NAME="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)"
           SHA256="$(cat release/sha256.txt)"
           DOWNLOAD_URL="https://github.com/ANT1VEN0M/OnPulse-Releases/releases/download/${TAG}/OnPulse.apk"
           jq -n --arg version "$VERSION_NAME" --argjson versionCode "$VERSION_CODE" \
