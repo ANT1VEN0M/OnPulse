@@ -576,7 +576,8 @@ class MainActivity : ComponentActivity() {
                 val refreshedIds = refreshedByUrl.keys
                 val kept = importedServers.filterNot { it.subscriptionId in refreshedIds }
                 val refreshed = refreshedByUrl.values.flatten()
-                saveServers((kept + refreshed).distinctBy { it.raw })
+                // Prefer freshly parsed subscription metadata when the same raw node exists twice.
+                saveServers((refreshed + kept).distinctBy { it.raw })
                 importMessage = "Подписок обновлено: ${refreshedByUrl.size}. Серверов: ${importedServers.size}." +
                     if (errors.isNotEmpty()) " Ошибки: ${errors.joinToString()}" else ""
                 isLoadingSubscription = false
@@ -1051,7 +1052,8 @@ private fun ServersPanel(
         }
         matchesSearch && matchesFilter
     }
-    val groupedServers = visibleServers.groupBy { it.subscriptionId ?: "__local__" }.toSortedMap()
+    val groupedServers = visibleServers.groupBy { it.subscriptionId ?: "__local__" }
+        .toSortedMap(compareBy<String> { when (it) { BUNKER_MIX_URL -> 0; "__local__" -> 2; else -> 1 } }.thenBy { it })
     var expandedGroups by remember(groupedServers.keys.toList()) { mutableStateOf(groupedServers.keys.toSet()) }
     LazyColumn(
         modifier = modifier,
@@ -1112,6 +1114,16 @@ private fun ServersPanel(
                     .padding(14.dp)
             ) {
                 Text("ПОДПИСКИ · $subscriptionCount", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(theme.background.copy(alpha = 0.75f)).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DepthIcon("globe", theme.accent, Modifier.size(25.dp))
+                    Spacer(Modifier.width(9.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("🔀 БУНКЕР MIX", color = theme.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Встроенная подписка · обновляется вместе с остальными", color = theme.muted, fontSize = 9.sp)
+                    }
+                    Text("AUTO", color = Color(0xFF3FA879), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = subscriptionName,
