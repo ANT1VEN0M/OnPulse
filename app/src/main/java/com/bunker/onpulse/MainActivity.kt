@@ -1404,11 +1404,7 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
                 Spacer(Modifier.height(7.dp))
                 Text(selectedServer?.name ?: localizedText("Активный сервер"), color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Spacer(Modifier.height(3.dp))
-                val routingDescription = when (splitTunnelMode) {
-                    "selected" -> "Маршрут: только ${splitTunnelPackages.size} выбранных приложений"
-                    "excluded" -> "Маршрут: все приложения, кроме ${splitTunnelPackages.size} исключённых"
-                    else -> "Маршрут: все приложения через VPN"
-                }
+                val routingDescription = localizedRuntimeRoute(splitTunnelMode, splitTunnelPackages.size)
                 Text("Xray · Android VPN · $routingDescription", color = Color(0xFFB5D9C5), fontSize = 10.sp, lineHeight = 14.sp)
             }
         }
