@@ -496,6 +496,29 @@ class MainActivity : ComponentActivity() {
         return String(output.toByteArray(), Charsets.UTF_8)
     }
 
+    private fun fetchSubscriptionBody(url: String): String {
+        var lastError: Throwable? = null
+        repeat(2) { attempt ->
+            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = 12000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "OnPulse-Android/1.0")
+                setRequestProperty("Cache-Control", "no-cache")
+            }
+            try {
+                return readSubscriptionBody(connection)
+            } catch (error: Throwable) {
+                lastError = error
+                if (attempt == 0) Thread.sleep(700)
+            } finally {
+                connection.disconnect()
+            }
+        }
+        throw IllegalStateException("Не удалось загрузить подписку после 2 попыток: ${lastError?.message ?: "ошибка сети"}", lastError)
+    }
+
     private fun addSubscription(rawUrl: String, rawName: String) {
         val url = rawUrl.trim()
         if (!url.startsWith("https://", true) && !url.startsWith("http://", true)) {
@@ -506,16 +529,7 @@ class MainActivity : ComponentActivity() {
         isLoadingSubscription = true
         Thread {
             try {
-                val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 10000
-                    readTimeout = 15000
-                    instanceFollowRedirects = true
-                    setRequestProperty("User-Agent", "OnPulse-Android/1.0")
-                }
-                val content = try {
-                    readSubscriptionBody(connection)
-                } finally { connection.disconnect() }
+                val content = fetchSubscriptionBody(url)
                 val sourceName = rawName.trim().ifBlank { runCatching { URL(url).host }.getOrDefault("Подписка") }
                 val parsed = ServerConfigParser.parse(content).map {
                     it.copy(subscriptionId = url, subscriptionName = sourceName)
@@ -551,15 +565,7 @@ class MainActivity : ComponentActivity() {
             val errors = mutableListOf<String>()
             urls.forEach { url ->
                 try {
-                    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 10000
-                        readTimeout = 15000
-                        instanceFollowRedirects = true
-                        setRequestProperty("User-Agent", "OnPulse-Android/1.0")
-                    }
-                    val body = try {
-                        readSubscriptionBody(connection)
-                    } finally { connection.disconnect() }
+                    val body = fetchSubscriptionBody(url)
                     val sourceName = importedServers.firstOrNull { it.subscriptionId == url }?.subscriptionName
                         ?: if (url == BUNKER_MIX_URL) "🔀 Бункер MIX" else runCatching { URL(url).host }.getOrDefault("Подписка")
                     val refreshed = ServerConfigParser.parse(body)
