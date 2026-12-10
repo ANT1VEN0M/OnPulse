@@ -1066,7 +1066,7 @@ private fun OnPulseApp(
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 when (tab) {
                                     0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], serviceTargets, crashReportAvailable, onCopyCrashReport, onVpnAction)
-                                    2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, onRunSpeedTest)
+                                    2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
                                     3 -> RoutingPanel(theme, splitTunnelMode, splitTunnelPackages, installedLauncherApps, onSplitTunnelChange, probeUrl, onProbeUrlChange)
                                     else -> {
                                         ThemePanel(
