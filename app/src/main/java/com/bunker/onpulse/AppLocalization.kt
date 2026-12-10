@@ -60,7 +60,19 @@ private val english = mapOf(
     "ИДЁТ ТЕСТ…" to "TESTING…", "ЗАПУСТИТЬ SPEED TEST" to "RUN SPEED TEST",
     "Все приложения через VPN" to "All apps through VPN", "Только выбранные через VPN" to "Only selected apps through VPN",
     "Все через VPN, кроме выбранных" to "All apps through VPN except selected", "Сначала выбери хотя бы одно приложение ниже." to "Select at least one app below first.",
-    "СКРЫТЬ СПИСОК ПРИЛОЖЕНИЙ" to "HIDE APP LIST", "ВЫБРАНО" to "SELECTED", "ПРИМЕНИТЬ" to "APPLY"
+    "СКРЫТЬ СПИСОК ПРИЛОЖЕНИЙ" to "HIDE APP LIST", "ВЫБРАНО" to "SELECTED", "ПРИМЕНИТЬ" to "APPLY",
+    "ОБНОВЛЕНИЕ ONPULSE" to "ONPULSE UPDATE",
+    "Проверка новых версий и установка без удаления приложения и потери настроек." to "Check for new versions and install without removing the app or losing settings.",
+    "Проверяю обновления…" to "Checking for updates…",
+    "Установлена последняя версия." to "You have the latest version.",
+    "Доступна версия" to "Version available",
+    "Загружаю APK…" to "Downloading APK…",
+    "СКАЧАТЬ ОБНОВЛЕНИЕ" to "DOWNLOAD UPDATE",
+    "Версия" to "Version",
+    "загружена и проверена." to "downloaded and verified.",
+    "УСТАНОВИТЬ ОБНОВЛЕНИЕ" to "INSTALL UPDATE",
+    "Android попросит подтвердить установку. Настройки и подписки сохраняются." to "Android will ask you to confirm installation. Your settings and subscriptions will be kept.",
+    "ПРОВЕРИТЬ ЕЩЁ РАЗ" to "CHECK AGAIN"
 )
 
 private val german = mapOf(
@@ -118,7 +130,19 @@ private val german = mapOf(
     "ИДЁТ ТЕСТ…" to "TEST LÄUFT…", "ЗАПУСТИТЬ SPEED TEST" to "SPEEDTEST STARTEN",
     "Все приложения через VPN" to "Alle Apps über VPN", "Только выбранные через VPN" to "Nur ausgewählte Apps über VPN",
     "Все через VPN, кроме выбранных" to "Alle Apps außer ausgewählten über VPN", "Сначала выбери хотя бы одно приложение ниже." to "Wähle zuerst mindestens eine App unten aus.",
-    "СКРЫТЬ СПИСОК ПРИЛОЖЕНИЙ" to "APP-LISTE AUSBLENDEN", "ВЫБРАНО" to "AUSGEWÄHLT", "ПРИМЕНИТЬ" to "ANWENDEN"
+    "СКРЫТЬ СПИСОК ПРИЛОЖЕНИЙ" to "APP-LISTE AUSBLENDEN", "ВЫБРАНО" to "AUSGEWÄHLT", "ПРИМЕНИТЬ" to "ANWENDEN",
+    "ОБНОВЛЕНИЕ ONPULSE" to "ONPULSE-UPDATE",
+    "Проверка новых версий и установка без удаления приложения и потери настроек." to "Suche nach neuen Versionen und installiere sie ohne App-Löschung oder Verlust der Einstellungen.",
+    "Проверяю обновления…" to "Suche nach Updates…",
+    "Установлена последняя версия." to "Die neueste Version ist installiert.",
+    "Доступна версия" to "Version verfügbar",
+    "Загружаю APK…" to "APK wird heruntergeladen…",
+    "СКАЧАТЬ ОБНОВЛЕНИЕ" to "UPDATE HERUNTERLADEN",
+    "Версия" to "Version",
+    "загружена и проверена." to "heruntergeladen und geprüft.",
+    "УСТАНОВИТЬ ОБНОВЛЕНИЕ" to "UPDATE INSTALLIEREN",
+    "Android попросит подтвердить установку. Настройки и подписки сохраняются." to "Android bittet dich, die Installation zu bestätigen. Einstellungen und Abonnements bleiben erhalten.",
+    "ПРОВЕРИТЬ ЕЩЁ РАЗ" to "ERNEUT PRÜFEN"
 )
 
 private val turkish = mapOf(
@@ -176,7 +200,19 @@ private val turkish = mapOf(
     "ИДЁТ ТЕСТ…" to "TEST EDİLİYOR…", "ЗАПУСТИТЬ SPEED TEST" to "HIZ TESTİNİ BAŞLAT",
     "Все приложения через VPN" to "Tüm uygulamalar VPN üzerinden", "Только выбранные через VPN" to "Yalnızca seçilen uygulamalar VPN üzerinden",
     "Все через VPN, кроме выбранных" to "Seçilenler hariç tüm uygulamalar VPN üzerinden", "Сначала выбери хотя бы одно приложение ниже." to "Önce aşağıdan en az bir uygulama seç.",
-    "СКРЫТЬ СПИСОК ПРИЛОЖЕНИЙ" to "UYGULAMA LİSTESİNİ GİZLE", "ВЫБРАНО" to "SEÇİLDİ", "ПРИМЕНИТЬ" to "UYGULA"
+    "СКРЫТЬ СПИСОК ПРИЛОЖЕНИЙ" to "UYGULAMA LİSTESİNİ GİZLE", "ВЫБРАНО" to "SEÇİLDİ", "ПРИМЕНИТЬ" to "UYGULA",
+    "ОБНОВЛЕНИЕ ONPULSE" to "ONPULSE GÜNCELLEMESİ",
+    "Проверка новых версий и установка без удаления приложения и потери настроек." to "Yeni sürümleri kontrol et ve uygulamayı silmeden, ayarları kaybetmeden yükle.",
+    "Проверяю обновления…" to "Güncellemeler kontrol ediliyor…",
+    "Установлена последняя версия." to "En son sürüm yüklü.",
+    "Доступна версия" to "Kullanılabilir sürüm",
+    "Загружаю APK…" to "APK indiriliyor…",
+    "СКАЧАТЬ ОБНОВЛЕНИЕ" to "GÜNCELLEMEYİ İNDİR",
+    "Версия" to "Sürüm",
+    "загружена и проверена." to "indirildi ve doğrulandı.",
+    "УСТАНОВИТЬ ОБНОВЛЕНИЕ" to "GÜNCELLEMEYİ YÜKLE",
+    "Android попросит подтвердить установку. Настройки и подписки сохраняются." to "Android kurulumu onaylamanı isteyecek. Ayarların ve aboneliklerin korunur.",
+    "ПРОВЕРИТЬ ЕЩЁ РАЗ" to "TEKRAR KONTROL ET"
 )
 
 @Composable
@@ -237,6 +273,20 @@ fun localizedRuntimeMessage(source: String): String {
             "Этот сервер ещё не прошёл проверку. Сначала нажми «Проверить серверы»." to "This server has not been checked yet. Tap Check servers first.",
             "Дождись завершения проверки серверов" to "Wait for the server check to finish",
             "Нет импортированных серверов" to "No imported servers",
+                        "Не удалось проверить обновления" to "Could not check for updates",
+            "Не удалось загрузить обновление" to "Could not download the update",
+            "Не удалось открыть установщик" to "Could not open the installer",
+            "Некорректная версия в манифесте" to "Invalid version in update manifest",
+            "APK должен загружаться из официального канала OnPulse" to "The APK must be downloaded from the official OnPulse channel",
+            "В манифесте отсутствует корректная SHA-256 сумма APK" to "The manifest does not contain a valid APK SHA-256 checksum",
+            "Контрольная сумма APK не совпала. Установка отменена." to "APK checksum mismatch. Installation cancelled.",
+            "Файл не является Android-приложением" to "The file is not an Android application",
+            "APK принадлежит другому приложению" to "This APK belongs to another app",
+            "Версия APK не совпадает с манифестом" to "APK version does not match the manifest",
+            "Не удалось сохранить загруженный APK" to "Could not save the downloaded APK",
+            "Не удалось скачать APK" to "Could not download the APK",
+            "APK превышает допустимый размер" to "APK exceeds the allowed size",
+            "Некорректный размер APK" to "Invalid APK size",
             "Проверка не вернула результатов" to "The check returned no results"
         )
         "de" -> mapOf(
@@ -249,6 +299,20 @@ fun localizedRuntimeMessage(source: String): String {
             "Этот сервер ещё не прошёл проверку. Сначала нажми «Проверить серверы»." to "Dieser Server wurde noch nicht geprüft. Tippe zuerst auf Server prüfen.",
             "Дождись завершения проверки серверов" to "Warte, bis die Serverprüfung abgeschlossen ist",
             "Нет импортированных серверов" to "Keine Server importiert",
+                        "Не удалось проверить обновления" to "Updates konnten nicht geprüft werden",
+            "Не удалось загрузить обновление" to "Update konnte nicht heruntergeladen werden",
+            "Не удалось открыть установщик" to "Installationsprogramm konnte nicht geöffnet werden",
+            "Некорректная версия в манифесте" to "Ungültige Version im Update-Manifest",
+            "APK должен загружаться из официального канала OnPulse" to "Die APK muss aus dem offiziellen OnPulse-Kanal geladen werden",
+            "В манифесте отсутствует корректная SHA-256 сумма APK" to "Im Manifest fehlt eine gültige SHA-256-Prüfsumme der APK",
+            "Контрольная сумма APK не совпала. Установка отменена." to "APK-Prüfsumme stimmt nicht überein. Installation abgebrochen.",
+            "Файл не является Android-приложением" to "Die Datei ist keine Android-App",
+            "APK принадлежит другому приложению" to "Diese APK gehört zu einer anderen App",
+            "Версия APK не совпадает с манифестом" to "Die APK-Version stimmt nicht mit dem Manifest überein",
+            "Не удалось сохранить загруженный APK" to "Die heruntergeladene APK konnte nicht gespeichert werden",
+            "Не удалось скачать APK" to "APK konnte nicht heruntergeladen werden",
+            "APK превышает допустимый размер" to "APK überschreitet die zulässige Größe",
+            "Некорректный размер APK" to "Ungültige APK-Größe",
             "Проверка не вернула результатов" to "Die Prüfung hat keine Ergebnisse geliefert"
         )
         else -> mapOf(
@@ -261,6 +325,20 @@ fun localizedRuntimeMessage(source: String): String {
             "Этот сервер ещё не прошёл проверку. Сначала нажми «Проверить серверы»." to "Bu sunucu henüz kontrol edilmedi. Önce Sunucuları kontrol et'e dokun.",
             "Дождись завершения проверки серверов" to "Sunucu kontrolünün bitmesini bekle",
             "Нет импортированных серверов" to "İçe aktarılmış sunucu yok",
+                        "Не удалось проверить обновления" to "Güncellemeler kontrol edilemedi",
+            "Не удалось загрузить обновление" to "Güncelleme indirilemedi",
+            "Не удалось открыть установщик" to "Yükleyici açılamadı",
+            "Некорректная версия в манифесте" to "Güncelleme bildiriminde geçersiz sürüm",
+            "APK должен загружаться из официального канала OnPulse" to "APK, resmi OnPulse kanalından indirilmelidir",
+            "В манифесте отсутствует корректная SHA-256 сумма APK" to "Bildirimde geçerli APK SHA-256 özeti yok",
+            "Контрольная сумма APK не совпала. Установка отменена." to "APK özeti eşleşmedi. Kurulum iptal edildi.",
+            "Файл не является Android-приложением" to "Dosya bir Android uygulaması değil",
+            "APK принадлежит другому приложению" to "Bu APK başka bir uygulamaya ait",
+            "Версия APK не совпадает с манифестом" to "APK sürümü bildirimle eşleşmiyor",
+            "Не удалось сохранить загруженный APK" to "İndirilen APK kaydedilemedi",
+            "Не удалось скачать APK" to "APK indirilemedi",
+            "APK превышает допустимый размер" to "APK izin verilen boyutu aşıyor",
+            "Некорректный размер APK" to "Geçersiz APK boyutu",
             "Проверка не вернула результатов" to "Kontrol sonuç döndürmedi"
         )
     }
