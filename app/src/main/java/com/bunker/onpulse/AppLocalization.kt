@@ -468,7 +468,20 @@ fun localizedRuntimeMessage(source: String): String {
             "Xray ещё запускается или не подтвердил остановку. Проверка заблокирована, чтобы не пометить все серверы мёртвыми." to "Xray is still starting or has not confirmed shutdown. The check is blocked to avoid marking all servers as dead.",
             "Проверка серверов: 0/" to "Server check: 0/",
             "Проверка завершена. Живых серверов: " to "Check complete. Live servers: ",
-            "Сервер: " to "Server: "
+            "Сервер: " to "Server: ",
+            "Не удалось прочитать файл" to "Could not read the file",
+            "Не нашёл поддерживаемых ссылок. Нужны VLESS, VMess, Trojan, Shadowsocks или Base64-подписка." to "No supported links found. VLESS, VMess, Trojan, Shadowsocks or Base64 subscriptions are supported.",
+            "Логи скопированы. Теперь просто вставь их сюда в чат." to "Logs copied. Paste them here in the chat.",
+            "Подписка превышает лимит 5 МБ" to "Subscription exceeds the 5 MB limit",
+            "Укажи ссылку подписки с https:// или http://" to "Enter a subscription URL starting with https:// or http://",
+            "Подписка загружена, но поддерживаемых конфигураций не найдено." to "Subscription downloaded, but no supported configurations were found.",
+            "Подписка включена." to "Subscription enabled.",
+            "Отключи VPN перед удалением подписки." to "Disconnect the VPN before deleting a subscription.",
+            "Подписка удалена вместе с её серверами." to "Subscription and its servers deleted.",
+            "Такой сервис уже добавлен." to "This service has already been added.",
+            "Нужна корректная HTTPS-ссылка." to "A valid HTTPS URL is required.",
+            "Можно добавить не более 30 собственных сервисов." to "You can add up to 30 custom services.",
+            "Укажи название до 32 символов." to "Enter a name of up to 32 characters."
         )
         "de" -> mapOf(
             "Разрешение VPN не выдано" to "VPN-Berechtigung wurde nicht erteilt",
@@ -481,7 +494,20 @@ fun localizedRuntimeMessage(source: String): String {
             "Xray ещё запускается или не подтвердил остановку. Проверка заблокирована, чтобы не пометить все серверы мёртвыми." to "Xray startet noch oder hat das Beenden nicht bestätigt. Die Prüfung ist gesperrt, damit nicht alle Server als ausgefallen markiert werden.",
             "Проверка серверов: 0/" to "Serverprüfung: 0/",
             "Проверка завершена. Живых серверов: " to "Prüfung abgeschlossen. Aktive Server: ",
-            "Сервер: " to "Server: "
+            "Сервер: " to "Server: ",
+            "Не удалось прочитать файл" to "Datei konnte nicht gelesen werden",
+            "Не нашёл поддерживаемых ссылок. Нужны VLESS, VMess, Trojan, Shadowsocks или Base64-подписка." to "Keine unterstützten Links gefunden. Unterstützt werden VLESS, VMess, Trojan, Shadowsocks oder Base64-Abonnements.",
+            "Логи скопированы. Теперь просто вставь их сюда в чат." to "Protokolle kopiert. Füge sie hier im Chat ein.",
+            "Подписка превышает лимит 5 МБ" to "Abonnement überschreitet das Limit von 5 MB",
+            "Укажи ссылку подписки с https:// или http://" to "Gib eine Abonnement-URL mit https:// oder http:// ein",
+            "Подписка загружена, но поддерживаемых конфигураций не найдено." to "Abonnement geladen, aber keine unterstützten Konfigurationen gefunden.",
+            "Подписка включена." to "Abonnement aktiviert.",
+            "Отключи VPN перед удалением подписки." to "Trenne das VPN, bevor du ein Abonnement löschst.",
+            "Подписка удалена вместе с её серверами." to "Abonnement und zugehörige Server gelöscht.",
+            "Такой сервис уже добавлен." to "Dieser Dienst wurde bereits hinzugefügt.",
+            "Нужна корректная HTTPS-ссылка." to "Eine gültige HTTPS-URL ist erforderlich.",
+            "Можно добавить не более 30 собственных сервисов." to "Du kannst bis zu 30 eigene Dienste hinzufügen.",
+            "Укажи название до 32 символов." to "Gib einen Namen mit höchstens 32 Zeichen ein."
         )
         else -> mapOf(
             "Разрешение VPN не выдано" to "VPN izni verilmedi",
@@ -494,10 +520,64 @@ fun localizedRuntimeMessage(source: String): String {
             "Xray ещё запускается или не подтвердил остановку. Проверка заблокирована, чтобы не пометить все серверы мёртвыми." to "Xray hâlâ başlatılıyor veya durduğunu doğrulamadı. Tüm sunucuların bozuk işaretlenmesini önlemek için kontrol engellendi.",
             "Проверка серверов: 0/" to "Sunucu kontrolü: 0/",
             "Проверка завершена. Живых серверов: " to "Kontrol tamamlandı. Çalışan sunucular: ",
-            "Сервер: " to "Sunucu: "
+            "Сервер: " to "Sunucu: ",
+            "Не удалось прочитать файл" to "Dosya okunamadı",
+            "Не нашёл поддерживаемых ссылок. Нужны VLESS, VMess, Trojan, Shadowsocks или Base64-подписка." to "Desteklenen bağlantı bulunamadı. VLESS, VMess, Trojan, Shadowsocks veya Base64 abonelikleri desteklenir.",
+            "Логи скопированы. Теперь просто вставь их сюда в чат." to "Günlükler kopyalandı. Buraya sohbete yapıştır.",
+            "Подписка превышает лимит 5 МБ" to "Abonelik 5 MB sınırını aşıyor",
+            "Укажи ссылку подписки с https:// или http://" to "https:// veya http:// ile başlayan bir abonelik bağlantısı gir",
+            "Подписка загружена, но поддерживаемых конфигураций не найдено." to "Abonelik indirildi ancak desteklenen yapılandırma bulunamadı.",
+            "Подписка включена." to "Abonelik etkinleştirildi.",
+            "Отключи VPN перед удалением подписки." to "Aboneliği silmeden önce VPN bağlantısını kes.",
+            "Подписка удалена вместе с её серверами." to "Abonelik ve sunucuları silindi.",
+            "Такой сервис уже добавлен." to "Bu hizmet zaten eklendi.",
+            "Нужна корректная HTTPS-ссылка." to "Geçerli bir HTTPS bağlantısı gerekli.",
+            "Можно добавить не более 30 собственных сервисов." to "En fazla 30 özel hizmet ekleyebilirsin.",
+            "Укажи название до 32 символов." to "32 karakteri aşmayan bir ad gir."
         )
     }
     commonStatus[source]?.let { return it }
+    if (source.startsWith("Добавлено серверов: ")) {
+        val prefix = when (language) { "en" -> "Servers added: "; "de" -> "Server hinzugefügt: "; else -> "Eklenen sunucu: " }
+        return source.replace("Добавлено серверов: ", prefix).replace("Всего:", when (language) { "en" -> "Total:"; "de" -> "Gesamt:"; else -> "Toplam:" })
+    }
+    if (source.startsWith("Ошибка импорта: ")) {
+        val prefix = when (language) { "en" -> "Import error: "; "de" -> "Importfehler: "; else -> "İçe aktarma hatası: " }
+        return source.replace("Ошибка импорта: ", prefix)
+    }
+    if (source.startsWith("HTTP ") && source.contains(" при загрузке подписки")) {
+        val suffix = when (language) { "en" -> " while downloading subscription"; "de" -> " beim Laden des Abonnements"; else -> " abonelik indirilirken" }
+        return source.replace(" при загрузке подписки", suffix)
+    }
+    if (source.startsWith("Не удалось загрузить подписку после 2 попыток: ")) {
+        val prefix = when (language) { "en" -> "Could not download subscription after 2 attempts: "; "de" -> "Abonnement konnte nach 2 Versuchen nicht geladen werden: "; else -> "Abonelik 2 denemeden sonra indirilemedi: " }
+        return source.replace("Не удалось загрузить подписку после 2 попыток: ", prefix)
+    }
+    if (source.startsWith("Подписка добавлена: +")) {
+        val prefix = when (language) { "en" -> "Subscription added: +"; "de" -> "Abonnement hinzugefügt: +"; else -> "Abonelik eklendi: +" }
+        return source.replace("Подписка добавлена: +", prefix).replace(" серверов. Всего: ", when (language) { "en" -> " servers. Total: "; "de" -> " Server. Gesamt: "; else -> " sunucu. Toplam: " })
+    }
+    if (source.startsWith("Ошибка загрузки подписки: ")) {
+        val prefix = when (language) { "en" -> "Subscription download error: "; "de" -> "Fehler beim Laden des Abonnements: "; else -> "Abonelik indirme hatası: " }
+        return source.replace("Ошибка загрузки подписки: ", prefix)
+    }
+    if (source.startsWith("Подписка отключена: ")) {
+        val prefix = when (language) { "en" -> "Subscription disabled: "; "de" -> "Abonnement deaktiviert: "; else -> "Abonelik devre dışı: " }
+        return source.replace("Подписка отключена: ", prefix).replace("её серверы исключены из проверки и авто-выбора.", when (language) { "en" -> "its servers are excluded from checks and auto-select."; "de" -> "ihre Server sind von Prüfungen und der automatischen Auswahl ausgeschlossen."; else -> "sunucuları kontrolden ve otomatik seçimden çıkarıldı." })
+    }
+    if (source.startsWith("Подписок обновлено: ")) {
+        val prefix = when (language) { "en" -> "Subscriptions updated: "; "de" -> "Abonnements aktualisiert: "; else -> "Güncellenen abonelik: " }
+        return source.replace("Подписок обновлено: ", prefix).replace("Серверов:", when (language) { "en" -> "Servers:"; "de" -> "Server:"; else -> "Sunucular:" }).replace("Ошибки:", when (language) { "en" -> "Errors:"; "de" -> "Fehler:"; else -> "Hatalar:" })
+    }
+    if (source.startsWith("Ошибка теста: ")) {
+        val prefix = when (language) { "en" -> "Test error: "; "de" -> "Testfehler: "; else -> "Test hatası: " }
+        return source.replace("Ошибка теста: ", prefix)
+    }
+    if (source.startsWith("Удалено недоступных серверов: ")) {
+        val prefix = when (language) { "en" -> "Unavailable servers removed: "; "de" -> "Nicht erreichbare Server entfernt: "; else -> "Kullanılamayan sunucular silindi: " }
+        return source.replace("Удалено недоступных серверов: ", prefix)
+    }
+    if (source.startsWith("Такой сервис уже добавлен.")) return when (language) { "en" -> "This service has already been added."; "de" -> "Dieser Dienst wurde bereits hinzugefügt."; else -> "Bu hizmet zaten eklendi." }
     if (source.startsWith("Нет прошедших серверов (")) {
         val prefix = when (language) { "en" -> "No servers passed ("; "de" -> "Keine Server bestanden ("; else -> "Hiçbir sunucu testi geçemedi (" }
         return source.replace("Нет прошедших серверов (", prefix).replace("Причина:", when (language) { "en" -> "Reason:"; "de" -> "Grund:"; else -> "Neden:" })
