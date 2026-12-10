@@ -1066,8 +1066,8 @@ private fun OnPulseApp(
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 when (tab) {
                                     0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], serviceTargets, crashReportAvailable, onCopyCrashReport, onVpnAction)
-                                    2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
-                                    3 -> RoutingPanel(theme, splitTunnelMode, splitTunnelPackages, installedLauncherApps, onSplitTunnelChange, probeUrl, onProbeUrlChange)
+                                    2 -> RoutingPanel(theme, splitTunnelMode, splitTunnelPackages, installedLauncherApps, onSplitTunnelChange, probeUrl, onProbeUrlChange)
+                                    3 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
                                     else -> {
                                         ThemePanel(
                                             theme = theme,
@@ -1096,7 +1096,7 @@ private fun OnPulseApp(
                         .padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    listOf("home" to "Главная", "servers" to "Серверы", "route" to "Маршрут", "stats" to "Статистика", "settings" to "Настройки").forEachIndexed { index, pair ->
+                    listOf("home" to "Главная", "servers" to "Серверы", "route" to "Маршрут", "stats" to "Спидтест", "settings" to "Настройки").forEachIndexed { index, pair ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.weight(1f)
