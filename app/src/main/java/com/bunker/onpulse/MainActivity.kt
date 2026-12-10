@@ -857,7 +857,7 @@ private fun OnPulseApp(
                 Spacer(Modifier.height(22.dp))
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (selectedTab == 1) {
-                        ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
+                        ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
                     } else {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             when (selectedTab) {
@@ -1085,6 +1085,7 @@ private fun ServersPanel(
     selectedServerId: String?,
     onServerSelected: (String) -> Unit,
     testResults: Map<String, ServerTestResult>,
+    serviceTargets: List<ServiceCheckTarget>,
     subscriptionCount: Int,
     isLoadingSubscription: Boolean,
     importMessage: String?,
@@ -1304,8 +1305,8 @@ private fun ServersPanel(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        listOf("TG" to "Telegram", "YT" to "YouTube", "GPT" to "ChatGPT", "GEM" to "Gemini")
-                                            .joinToString("  ") { (short, full) -> "$short ${if (result.serviceResults[full] == true) "✓" else "×"}" },
+                                        serviceTargets.filter { it.enabled }
+                                            .joinToString("  ") { target -> "${target.name.take(8)} ${if (result.serviceResults[target.name] == true) "✓" else "×"}" },
                                         color = theme.muted,
                                         fontSize = 10.sp
                                     )
