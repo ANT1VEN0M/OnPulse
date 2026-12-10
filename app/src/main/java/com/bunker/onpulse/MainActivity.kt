@@ -518,6 +518,7 @@ class MainActivity : ComponentActivity() {
                 onVpnAction = { if (connected) stopVpn() else if (autoMode) requestVpnPermission() else requestSelectedVpn() },
                 onRunServerCheck = { runServerCheck(autoConnect = false) },
                 languageCode = languageCode,
+                languagePreference = languagePreference,
                 onLanguageChange = { selected ->
                     languagePreference = selected
                     prefs.edit().putString("app_language", selected).apply()
@@ -1059,6 +1060,7 @@ private fun OnPulseApp(
     onCopyCrashReport: () -> Unit,
     onVpnAction: () -> Unit,
     languageCode: String,
+    languagePreference: String,
     onLanguageChange: (String) -> Unit,
     showBatteryPrompt: Boolean,
     onDismissBatteryPrompt: () -> Unit,
@@ -1199,6 +1201,7 @@ private fun OnPulseApp(
                                             onPickWallpaper = onPickWallpaper,
                                             onResetWallpaper = onResetWallpaper,
                                             languageCode = languageCode,
+                                            languagePreference = languagePreference,
                                             onLanguageChange = onLanguageChange
                                         )
                                         Spacer(Modifier.height(26.dp))
@@ -2116,6 +2119,7 @@ private fun ThemePanel(
     onPickWallpaper: () -> Unit,
     onResetWallpaper: () -> Unit,
     languageCode: String,
+    languagePreference: String,
     onLanguageChange: (String) -> Unit
 ) {
     var languageExpanded by remember { mutableStateOf(false) }
@@ -2124,7 +2128,11 @@ private fun ThemePanel(
         Spacer(Modifier.height(8.dp))
         Box {
             OutlinedButton(onClick = { languageExpanded = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(onPulseLanguageName(languageCode), color = theme.text)
+                Text(
+                    if (languagePreference == "system") localizedText("Системный язык")
+                    else onPulseLanguageName(languageCode),
+                    color = theme.text
+                )
             }
             DropdownMenu(expanded = languageExpanded, onDismissRequest = { languageExpanded = false }) {
                 listOf(
