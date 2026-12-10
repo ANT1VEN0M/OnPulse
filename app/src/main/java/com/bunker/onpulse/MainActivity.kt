@@ -1,6 +1,7 @@
 package com.bunker.onpulse
 
 import android.app.Activity
+import android.graphics.BitmapFactory
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.ClipData
@@ -44,6 +45,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -74,6 +93,11 @@ private data class PulseTheme(
     val text: Color,
     val muted: Color
 )
+
+private fun colorFromHex(value: String, fallback: Color): Color =
+    runCatching { Color(android.graphics.Color.parseColor(value.trim())) }.getOrDefault(fallback)
+
+private fun colorToHex(color: Color): String = "#%06X".format(java.util.Locale.US, color.toArgb() and 0xFFFFFF)
 
 private val themes = listOf(
     PulseTheme("SIGNAL RED", Color(0xFF08090B), Color(0xFF17191D), Color(0xFFE0444E), Color(0xFF5B171D), Color(0xFFF4F4F5), Color(0xFF9A9DA4)),
@@ -274,6 +298,8 @@ class MainActivity : ComponentActivity() {
     private var importMessage by mutableStateOf<String?>(null)
     private var testResults by mutableStateOf<Map<String, ServerTestResult>>(emptyMap())
     private var serviceTargets by mutableStateOf(ServiceCheckTarget.defaults)
+    private var customAccentHex by mutableStateOf("#E0444E")
+    private var wallpaperUri by mutableStateOf<Uri?>(null)
     private var subscriptionUrls by mutableStateOf<List<String>>(emptyList())
     private var isLoadingSubscription by mutableStateOf(false)
     private var speedTestRunning by mutableStateOf(false)
@@ -298,6 +324,16 @@ class MainActivity : ComponentActivity() {
                     importMessage = "Добавлено серверов: ${merged.size - oldCount}. Всего: ${merged.size}"
                 }
             }.onFailure { importMessage = "Ошибка импорта: ${it.message ?: "неизвестная ошибка"}" }
+        }
+    }
+    private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            wallpaperUri = uri
+            getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
+                .putString("wallpaper_uri", uri.toString()).apply()
         }
     }
     private val vpnPermissionLauncher =
@@ -335,6 +371,8 @@ class MainActivity : ComponentActivity() {
             .getString("selected_server_id", importedServers.firstOrNull()?.id)
             ?.takeIf { id -> importedServers.any { it.id == id } }
         val prefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
+        customAccentHex = prefs.getString("custom_accent_hex", "#E0444E") ?: "#E0444E"
+        wallpaperUri = prefs.getString("wallpaper_uri", null)?.let { runCatching { Uri.parse(it) }.getOrNull() }
         serviceTargets = loadServiceTargets(prefs)
         val savedSubscriptionUrls = prefs.getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
         subscriptionUrls = (savedSubscriptionUrls + BUNKER_MIX_URL).distinct()
@@ -347,12 +385,24 @@ class MainActivity : ComponentActivity() {
             ) }
             var selectedTab by remember { mutableIntStateOf(0) }
             OnPulseApp(
-                theme = themes[selectedTheme],
+                baseTheme = themes[selectedTheme].copy(accent = colorFromHex(customAccentHex, themes[selectedTheme].accent)),
                 selectedTheme = selectedTheme,
+                customAccentHex = customAccentHex,
+                onCustomAccentHexChange = { value ->
+                    customAccentHex = value
+                    prefs.edit().putString("custom_accent_hex", value).apply()
+                },
+                wallpaperUri = wallpaperUri,
+                onPickWallpaper = { wallpaperPicker.launch(arrayOf("image/*")) },
+                onResetWallpaper = {
+                    wallpaperUri = null
+                    prefs.edit().remove("wallpaper_uri").apply()
+                },
                 selectedTab = selectedTab,
                 onThemeSelected = {
                     selectedTheme = it
-                    getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putInt("theme", it).apply()
+                    customAccentHex = colorToHex(themes[it].accent)
+                    prefs.edit().putInt("theme", it).putString("custom_accent_hex", customAccentHex).apply()
                 },
                 onTabSelected = { selectedTab = it },
                 permissionGranted = permissionGranted,
@@ -772,8 +822,13 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun OnPulseApp(
-    theme: PulseTheme,
+    baseTheme: PulseTheme,
     selectedTheme: Int,
+    customAccentHex: String,
+    onCustomAccentHexChange: (String) -> Unit,
+    wallpaperUri: Uri?,
+    onPickWallpaper: () -> Unit,
+    onResetWallpaper: () -> Unit,
     selectedTab: Int,
     onThemeSelected: (Int) -> Unit,
     onTabSelected: (Int) -> Unit,
@@ -807,6 +862,27 @@ private fun OnPulseApp(
     onCopyCrashReport: () -> Unit,
     onVpnAction: () -> Unit
 ) {
+    val animatedAccent by animateColorAsState(
+        targetValue = baseTheme.accent,
+        animationSpec = tween(durationMillis = 420),
+        label = "theme-accent"
+    )
+    val theme = baseTheme.copy(accent = animatedAccent, accentSoft = animatedAccent.copy(alpha = 0.30f))
+    val context = LocalContext.current
+    val wallpaper = remember(wallpaperUri) {
+        wallpaperUri?.let { uri ->
+            runCatching {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                var sample = 1
+                while (bounds.outWidth / sample > 1600 || bounds.outHeight / sample > 1600) sample *= 2
+                val options = BitmapFactory.Options().apply { inSampleSize = sample.coerceAtLeast(1) }
+                context.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, options)?.asImageBitmap()
+                }
+            }.getOrNull()
+        }
+    }
     MaterialTheme(colorScheme = darkColorScheme(
         background = theme.background,
         surface = theme.surface,
@@ -816,12 +892,21 @@ private fun OnPulseApp(
         onSurface = theme.text
     )) {
         Box(Modifier.fillMaxSize()) {
-            Image(
-                painter = painterResource(id = R.drawable.file_00000000f9b48210a57ad8590deb493d),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
+            if (wallpaper != null) {
+                Image(
+                    bitmap = wallpaper,
+                    contentDescription = "Пользовательский фон",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = R.drawable.file_00000000f9b48210a57ad8590deb493d),
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            }
             Box(
                 Modifier.fillMaxSize().background(
                     Brush.verticalGradient(
@@ -860,20 +945,43 @@ private fun OnPulseApp(
                 }
                 Spacer(Modifier.height(22.dp))
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (selectedTab == 1) {
-                        ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
-                    } else {
-                        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                            when (selectedTab) {
-                                0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], serviceTargets, crashReportAvailable, onCopyCrashReport, onVpnAction)
-                                2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
-                                else -> {
-                                    ThemePanel(theme, selectedTheme, onThemeSelected)
-                                    Spacer(Modifier.height(26.dp))
-                                    ServiceChecksPanel(theme, serviceTargets, onServiceTargetsChange)
+                    AnimatedContent(
+                        targetState = selectedTab,
+                        transitionSpec = {
+                            (fadeIn(tween(220)) + slideInHorizontally(
+                                initialOffsetX = { it / 14 },
+                                animationSpec = tween(220)
+                            )) togetherWith (fadeOut(tween(150)) + slideOutHorizontally(
+                                targetOffsetX = { -it / 14 },
+                                animationSpec = tween(150)
+                            ))
+                        },
+                        label = "onpulse-screen-transition"
+                    ) { tab ->
+                        if (tab == 1) {
+                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
+                        } else {
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                                when (tab) {
+                                    0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], serviceTargets, crashReportAvailable, onCopyCrashReport, onVpnAction)
+                                    2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
+                                    else -> {
+                                        ThemePanel(
+                                            theme = theme,
+                                            selected = selectedTheme,
+                                            onSelect = onThemeSelected,
+                                            customAccentHex = customAccentHex,
+                                            onCustomAccentHexChange = onCustomAccentHexChange,
+                                            hasWallpaper = wallpaperUri != null,
+                                            onPickWallpaper = onPickWallpaper,
+                                            onResetWallpaper = onResetWallpaper
+                                        )
+                                        Spacer(Modifier.height(26.dp))
+                                        ServiceChecksPanel(theme, serviceTargets, onServiceTargetsChange)
+                                    }
                                 }
+                                Spacer(Modifier.height(20.dp))
                             }
-                            Spacer(Modifier.height(20.dp))
                         }
                     }
                 }
@@ -920,16 +1028,76 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             }
         }
         Spacer(Modifier.height(18.dp))
+        val checking = message.startsWith("Проверка")
+        val starting = message.contains("Подключение…") || message.contains("Запуск")
+        val busy = checking || starting
+        val connectionColor by animateColorAsState(
+            targetValue = when {
+                connected -> Color(0xFF35D07F)
+                busy -> Color(0xFFFFB84D)
+                else -> theme.accent
+            },
+            animationSpec = tween(650, easing = FastOutSlowInEasing),
+            label = "connection-state-color"
+        )
+        val pulseTransition = rememberInfiniteTransition(label = "connection-pulse")
+        val pulse by pulseTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = if (connected) 1900 else 1050, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "connection-pulse-progress"
+        )
+        val buttonScale by animateFloatAsState(
+            targetValue = if (busy) 0.975f + pulse * 0.025f else if (connected) 1f + pulse * 0.012f else 1f,
+            animationSpec = tween(450),
+            label = "connection-button-scale"
+        )
         Box(
-            Modifier.size(210.dp).clip(CircleShape)
-                .clickable(enabled = !message.startsWith("Проверка") && !message.contains("Подключение…")) { onVpnAction() }
-                .background(Brush.radialGradient(listOf(theme.accentSoft, theme.surface, theme.background)))
-                .border(2.dp, theme.accent.copy(alpha = 0.85f), CircleShape),
+            Modifier.size(210.dp)
+                .graphicsLayer { scaleX = buttonScale; scaleY = buttonScale }
+                .shadow(if (connected) 30.dp else 16.dp, CircleShape, ambientColor = connectionColor.copy(alpha = 0.32f), spotColor = connectionColor.copy(alpha = 0.42f))
+                .clip(CircleShape)
+                .clickable(enabled = !busy) { onVpnAction() }
+                .background(Brush.radialGradient(listOf(connectionColor.copy(alpha = 0.30f + pulse * 0.10f), theme.surface, theme.background)))
+                .border(2.dp, connectionColor.copy(alpha = 0.72f + pulse * 0.25f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawCircle(
+                    color = connectionColor.copy(alpha = 0.12f + pulse * 0.18f),
+                    radius = size.minDimension * (0.39f + pulse * 0.055f),
+                    style = Stroke(width = 2.dp.toPx())
+                )
+                drawCircle(
+                    color = connectionColor.copy(alpha = 0.08f + pulse * 0.12f),
+                    radius = size.minDimension * (0.47f - pulse * 0.025f),
+                    style = Stroke(width = 1.dp.toPx())
+                )
+            }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                PowerGlyph(theme.accent, Modifier.size(76.dp))
-                Text(if (connected) "ПОДКЛЮЧЕНО" else if (message.startsWith("Проверка")) "ПРОВЕРКА" else if (message.contains("Подключение…")) "ЗАПУСК" else "НЕ ПОДКЛЮЧЕНО", color = theme.text, fontSize = 13.sp, letterSpacing = 1.sp)
+                PowerGlyph(connectionColor, Modifier.size(76.dp))
+                AnimatedContent(
+                    targetState = when {
+                        connected -> "ПОДКЛЮЧЕНО"
+                        checking -> "ПРОВЕРКА"
+                        starting -> "ЗАПУСК"
+                        else -> "НЕ ПОДКЛЮЧЕНО"
+                    },
+                    transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                    label = "connection-status-label"
+                ) { label ->
+                    Text(label, color = connectionColor, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.1.sp)
+                }
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    when { connected -> "ЗАЩИТА АКТИВНА"; checking -> "ПОИСК СТАБИЛЬНОГО СЕРВЕРА"; starting -> "УСТАНАВЛИВАЕМ ТУННЕЛЬ"; else -> "НАЖМИ ДЛЯ ПОДКЛЮЧЕНИЯ" },
+                    color = theme.muted,
+                    fontSize = 8.sp,
+                    letterSpacing = 0.9.sp
+                )
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -1459,7 +1627,16 @@ private fun ServiceChecksPanel(
 }
 
 @Composable
-private fun ThemePanel(theme: PulseTheme, selected: Int, onSelect: (Int) -> Unit) {
+private fun ThemePanel(
+    theme: PulseTheme,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    customAccentHex: String,
+    onCustomAccentHexChange: (String) -> Unit,
+    hasWallpaper: Boolean,
+    onPickWallpaper: () -> Unit,
+    onResetWallpaper: () -> Unit
+) {
     Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
         Text("ОФОРМЛЕНИЕ", color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
         Spacer(Modifier.height(8.dp))
@@ -1483,8 +1660,58 @@ private fun ThemePanel(theme: PulseTheme, selected: Int, onSelect: (Int) -> Unit
                 TextButton(onClick = { onSelect(index) }) { Text("›", color = item.accent, fontSize = 24.sp) }
             }
         }
+        Spacer(Modifier.height(18.dp))
+        Text("СВОЙ ЦВЕТ АКЦЕНТА", color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
+        Spacer(Modifier.height(6.dp))
+        Text("Введи любой HEX-цвет — кнопки, индикаторы и подсветка плавно изменят оттенок.", color = theme.muted, fontSize = 11.sp, lineHeight = 16.sp)
         Spacer(Modifier.height(10.dp))
-        Text("Темы: Signal Red · Ice · Stealth · Amber", color = theme.muted, fontSize = 11.sp)
+        OutlinedTextField(
+            value = customAccentHex,
+            onValueChange = { value ->
+                val normalized = value.uppercase().filter { it.isDigit() || it in 'A'..'F' || it == '#' }.take(9)
+                onCustomAccentHexChange(normalized)
+            },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("HEX, например #E0444E") },
+            leadingIcon = {
+                Box(
+                    Modifier.size(22.dp).clip(CircleShape)
+                        .background(colorFromHex(customAccentHex, theme.accent))
+                )
+            }
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            listOf("#E0444E", "#FF7A3D", "#F2C94C", "#65C98A", "#36C9C0", "#55A9FF", "#8B7CFF", "#F06BCB", "#F4F4F5").forEach { hex ->
+                Box(
+                    Modifier.weight(1f).aspectRatio(1f).clip(CircleShape)
+                        .background(colorFromHex(hex, theme.accent))
+                        .border(if (customAccentHex.equals(hex, true)) 2.dp else 1.dp,
+                            if (customAccentHex.equals(hex, true)) theme.text else Color.White.copy(alpha = 0.22f),
+                            CircleShape)
+                        .clickable { onCustomAccentHexChange(hex) }
+                )
+            }
+        }
+        Spacer(Modifier.height(22.dp))
+        Text("ФОНОВОЕ ИЗОБРАЖЕНИЕ", color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.2.sp)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (hasWallpaper) "Своё изображение установлено. Оно сохранится после перезапуска приложения."
+            else "Выбери фото или изображение из галереи. OnPulse затемнит его, чтобы текст и кнопки оставались читаемыми.",
+            color = theme.muted, fontSize = 11.sp, lineHeight = 16.sp
+        )
+        Spacer(Modifier.height(10.dp))
+        Button(onClick = onPickWallpaper, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
+            Text(if (hasWallpaper) "ИЗМЕНИТЬ ФОН" else "ВЫБРАТЬ ФОН ИЗ ГАЛЕРЕИ", color = Color.White)
+        }
+        if (hasWallpaper) {
+            TextButton(onClick = onResetWallpaper, modifier = Modifier.fillMaxWidth()) {
+                Text("СБРОСИТЬ ФОН", color = theme.accent)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text("Готовые темы можно оставить как основу и менять цвет акцента отдельно.", color = theme.muted, fontSize = 11.sp)
     }
 }
 
