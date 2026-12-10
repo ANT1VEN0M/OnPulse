@@ -70,11 +70,15 @@ jobs:
           set -euo pipefail
           test -n "$GH_TOKEN" || { echo "::error::Create a fine-grained token with Contents: Read and write for ANT1VEN0M/OnPulse-Releases and save it as ONPULSE_RELEASE_CHANNEL_TOKEN."; exit 1; }
           TAG="${GITHUB_REF_NAME}"
-          gh release create "$TAG" release/OnPulse.apk \
-            --repo ANT1VEN0M/OnPulse-Releases \
-            --target main \
-            --title "OnPulse ${TAG}" \
-            --notes-file RELEASE_NOTES_0.5.0_RU.md
+          if gh release view "$TAG" --repo ANT1VEN0M/OnPulse-Releases >/dev/null 2>&1; then
+            gh release upload "$TAG" release/OnPulse.apk --repo ANT1VEN0M/OnPulse-Releases --clobber
+          else
+            gh release create "$TAG" release/OnPulse.apk \
+              --repo ANT1VEN0M/OnPulse-Releases \
+              --target main \
+              --title "OnPulse ${TAG}" \
+              --notes-file RELEASE_NOTES_0.5.0_RU.md
+          fi
 
       - name: Publish update manifest after APK is available
         env:
@@ -84,6 +88,8 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           VERSION_CODE="$(sed -n 's/.*versionCode = \([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -1)"
           VERSION_NAME="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)"
+          test -n "$VERSION_CODE" && test -n "$VERSION_NAME"
+          test "$TAG" = "v$VERSION_NAME"
           SHA256="$(cat release/sha256.txt)"
           NOTES="$(tr '\n' ' ' < RELEASE_NOTES_0.5.0_RU.md)"
           DOWNLOAD_URL="https://github.com/ANT1VEN0M/OnPulse-Releases/releases/download/${TAG}/OnPulse.apk"
