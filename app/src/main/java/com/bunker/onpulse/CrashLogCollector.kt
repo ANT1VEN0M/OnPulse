@@ -37,8 +37,10 @@ internal object CrashLogCollector {
                 var captureRemaining = 0
                 var savedLines = 0
                 OutputStreamWriter(FileOutputStream(file, true), StandardCharsets.UTF_8).buffered().use { writer ->
-                    process.inputStream.bufferedReader(StandardCharsets.UTF_8).useLines { lines ->
-                        lines.forEach { line ->
+                    val reader = process.inputStream.bufferedReader(StandardCharsets.UTF_8)
+                    try {
+                        while (true) {
+                            val line = reader.readLine() ?: break
                             val lower = line.lowercase()
                             val fatal = listOf(
                                 "fatal error:", "panic:", "runtime:", "goroutine",
@@ -57,15 +59,18 @@ internal object CrashLogCollector {
                                 savedLines++
                                 if (captureRemaining > 0) captureRemaining--
                                 if (savedLines >= MAX_LINES || file.length() > MAX_BYTES) {
-                                    writer.append("[capture limit reached; restarting filtered log]")
+                                    writer.append("[capture limit reached]")
                                     writer.newLine()
                                     writer.flush()
                                     break
                                 }
                             }
                         }
+                    } finally {
+                        reader.close()
                     }
                 }
+                if (process.isAlive) process.destroy()
                 val exit = process.waitFor()
                 appendStatus(file, "logcat reader exited: $exit")
             } catch (error: Throwable) {
