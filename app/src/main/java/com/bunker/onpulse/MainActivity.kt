@@ -1115,6 +1115,7 @@ private fun OnPulseApp(
                                         )
                                         Spacer(Modifier.height(26.dp))
                                         ServiceChecksPanel(theme, serviceTargets, onServiceTargetsChange)
+                                        UpdatePanel(theme)
                                     }
                                 }
                                 Spacer(Modifier.height(20.dp))
