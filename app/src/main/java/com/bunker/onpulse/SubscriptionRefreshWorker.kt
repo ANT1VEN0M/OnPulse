@@ -79,6 +79,7 @@ class SubscriptionRefreshWorker(
         }.getOrDefault(emptyMap()).toMutableMap()
 
         urls.forEach { url ->
+            if (isStopped) return Result.success()
             try {
                 val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
@@ -129,7 +130,7 @@ class SubscriptionRefreshWorker(
 
         // The user may open the app, start VPN, or edit subscriptions while feeds
         // are downloading. Re-check immediately before committing background results.
-        if (isAppForeground() || isSystemVpnActive() ||
+        if (isStopped || isAppForeground() || isSystemVpnActive() ||
             runCatching { VpnStatus.connected.value || VpnStatus.engineBusy.value }.getOrDefault(true)
         ) {
             return Result.success()
