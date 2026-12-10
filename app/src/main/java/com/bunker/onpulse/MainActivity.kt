@@ -976,15 +976,20 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             serviceTargets.filter { it.enabled }.chunked(4).forEach { rowTargets ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     rowTargets.forEach { target ->
-                        val ok = testResult.serviceResults[target.name] == true
+                        val state = testResult.serviceResults[target.name]
+                        val stateColor = when (state) {
+                            true -> Color(0xFF3FA879)
+                            false -> theme.accent
+                            null -> theme.muted.copy(alpha = 0.55f)
+                        }
                         Column(
                             Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                                 .background(theme.surface.copy(alpha = 0.92f))
-                                .border(1.dp, if (ok) Color(0xFF3FA879) else theme.muted.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                                .border(1.dp, stateColor.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
                                 .padding(vertical = 9.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Text(if (ok) "✓" else "×", color = if (ok) Color(0xFF3FA879) else theme.muted, fontSize = 15.sp)
+                            Text(when (state) { true -> "✓"; false -> "×"; null -> "·" }, color = stateColor, fontSize = 15.sp)
                             Text(target.name, color = theme.text, fontSize = 9.sp, maxLines = 1)
                         }
                     }
@@ -1310,7 +1315,10 @@ private fun ServersPanel(
                                     )
                                     Text(
                                         serviceTargets.filter { it.enabled }
-                                            .joinToString("  ") { target -> "${target.name.take(8)} ${if (result.serviceResults[target.name] == true) "✓" else "×"}" },
+                                            .joinToString("  ") { target ->
+                                                val state = result.serviceResults[target.name]
+                                                "${target.name.take(8)} ${when (state) { true -> "✓"; false -> "×"; null -> "·" }}"
+                                            },
                                         color = theme.muted,
                                         fontSize = 10.sp
                                     )
