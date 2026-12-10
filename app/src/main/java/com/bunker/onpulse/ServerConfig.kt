@@ -41,7 +41,8 @@ object ServerConfigParser {
                     }
                 }
                 line.startsWith("vless://", true) || line.startsWith("trojan://", true) ||
-                line.startsWith("ss://", true) -> parseUri(line)?.let(::add)
+                line.startsWith("ss://", true) || line.startsWith("hysteria2://", true) ||
+                line.startsWith("hy2://", true) -> parseUri(line)?.let(::add)
                 else -> {
                     val decoded = decodeBase64(line)
                     if (decoded != null && decoded != line && (decoded.contains("://") || decoded.contains("\n"))) {
@@ -61,6 +62,7 @@ object ServerConfigParser {
             "vless" -> "VLESS"
             "trojan" -> "Trojan"
             "ss" -> "Shadowsocks"
+            "hysteria2", "hy2" -> "Hysteria2"
             else -> return null
         }
         var host = uri.host.orEmpty()
