@@ -99,6 +99,12 @@ private fun colorFromHex(value: String, fallback: Color): Color =
 
 private fun colorToHex(color: Color): String = "#%06X".format(java.util.Locale.US, color.toArgb() and 0xFFFFFF)
 
+// Keeps labels readable even when the user chooses a very light accent such as white or yellow.
+private fun accentContentColor(color: Color): Color {
+    val brightness = (color.red * 299f + color.green * 587f + color.blue * 114f) / 1000f
+    return if (brightness >= 0.62f) Color(0xFF101216) else Color(0xFFF8F9FA)
+}
+
 private val themes = listOf(
     PulseTheme("SIGNAL RED", Color(0xFF08090B), Color(0xFF17191D), Color(0xFFE0444E), Color(0xFF5B171D), Color(0xFFF4F4F5), Color(0xFF9A9DA4)),
     PulseTheme("ICE", Color(0xFF071016), Color(0xFF14232C), Color(0xFF62C8E8), Color(0xFF16485A), Color(0xFFF0F7FA), Color(0xFF91A8B2)),
@@ -887,7 +893,7 @@ private fun OnPulseApp(
         background = theme.background,
         surface = theme.surface,
         primary = theme.accent,
-        onPrimary = Color.White,
+        onPrimary = accentContentColor(theme.accent),
         onBackground = theme.text,
         onSurface = theme.text
     )) {
@@ -1209,9 +1215,9 @@ private fun SpeedTestPanel(
                 onClick = onRun,
                 enabled = connected && !running,
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = theme.accent)
+                colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))
             ) {
-                Text(if (running) "ИДЁТ ТЕСТ…" else "ЗАПУСТИТЬ SPEED TEST", color = Color.White)
+                Text(if (running) "ИДЁТ ТЕСТ…" else "ЗАПУСТИТЬ SPEED TEST", color = accentContentColor(theme.accent))
             }
             if (!connected) {
                 Spacer(Modifier.height(8.dp))
@@ -1327,8 +1333,8 @@ private fun ServersPanel(
         }
         item(key = "server_check") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onRunServerCheck, enabled = servers.isNotEmpty() && !isLoadingSubscription, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
-                    Text("ПРОВЕРИТЬ СЕРВЕРЫ", color = Color.White)
+                Button(onClick = onRunServerCheck, enabled = servers.isNotEmpty() && !isLoadingSubscription, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
+                    Text("ПРОВЕРИТЬ СЕРВЕРЫ", color = accentContentColor(theme.accent))
                 }
                 val selectedIsLive = servers.firstOrNull { it.id == selectedServerId }?.let { testResults[it.id]?.passed } == true
                 Button(
@@ -1388,8 +1394,8 @@ private fun ServersPanel(
                         onClick = { onAddSubscription(subscriptionUrl, subscriptionName); subscriptionUrl = ""; subscriptionName = "" },
                         enabled = subscriptionUrl.isNotBlank() && !isLoadingSubscription,
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = theme.accent)
-                    ) { Text(if (isLoadingSubscription) "ЗАГРУЗКА…" else "ДОБАВИТЬ", color = Color.White) }
+                        colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))
+                    ) { Text(if (isLoadingSubscription) "ЗАГРУЗКА…" else "ДОБАВИТЬ", color = accentContentColor(theme.accent)) }
                     if (subscriptionCount > 0) {
                         OutlinedButton(onClick = onRefreshSubscriptions, enabled = !isLoadingSubscription) {
                             Text("ОБНОВИТЬ")
@@ -1423,8 +1429,8 @@ private fun ServersPanel(
                     Spacer(Modifier.height(8.dp))
                     Text("Импортируй файл со ссылками или Base64-подпиской. Серверы сохранятся на устройстве.", color = theme.muted, fontSize = 13.sp, lineHeight = 20.sp)
                     Spacer(Modifier.height(20.dp))
-                    Button(onClick = onImport, colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
-                        Text("ИМПОРТ КОНФИГУРАЦИЙ", color = Color.White)
+                    Button(onClick = onImport, colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
+                        Text("ИМПОРТ КОНФИГУРАЦИЙ", color = accentContentColor(theme.accent))
                     }
                 }
             }
@@ -1499,8 +1505,8 @@ private fun ServersPanel(
                 }
             }
             item(key = "servers_import_more") {
-                Button(onClick = onImport, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
-                    Text("ДОБАВИТЬ КОНФИГУРАЦИИ", color = Color.White)
+                Button(onClick = onImport, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
+                    Text("ДОБАВИТЬ КОНФИГУРАЦИИ", color = accentContentColor(theme.accent))
                 }
             }
         }
@@ -1619,8 +1625,8 @@ private fun ServiceChecksPanel(
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = theme.accent)
-        ) { Text("ДОБАВИТЬ СЕРВИС", color = Color.White) }
+            colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))
+        ) { Text("ДОБАВИТЬ СЕРВИС", color = accentContentColor(theme.accent)) }
         Spacer(Modifier.height(6.dp))
         Text("Проверка отправляет HTTP GET-запрос через тестируемый сервер. Ответы 2xx–4xx считаются доступностью сайта: например, защита сайта может вернуть 403, но соединение с ним работает.", color = theme.muted, fontSize = 10.sp, lineHeight = 15.sp)
     }
@@ -1702,8 +1708,8 @@ private fun ThemePanel(
             color = theme.muted, fontSize = 11.sp, lineHeight = 16.sp
         )
         Spacer(Modifier.height(10.dp))
-        Button(onClick = onPickWallpaper, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent)) {
-            Text(if (hasWallpaper) "ИЗМЕНИТЬ ФОН" else "ВЫБРАТЬ ФОН ИЗ ГАЛЕРЕИ", color = Color.White)
+        Button(onClick = onPickWallpaper, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
+            Text(if (hasWallpaper) "ИЗМЕНИТЬ ФОН" else "ВЫБРАТЬ ФОН ИЗ ГАЛЕРЕИ", color = accentContentColor(theme.accent))
         }
         if (hasWallpaper) {
             TextButton(onClick = onResetWallpaper, modifier = Modifier.fillMaxWidth()) {
