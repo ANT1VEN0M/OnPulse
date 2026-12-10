@@ -267,9 +267,14 @@ class MainActivity : ComponentActivity() {
         Thread {
             try {
                 VpnStatus.update("Проверка серверов: 0/${candidates.size}", false)
-                val passed = ServerTester.testAll(candidates) { status ->
-                    VpnStatus.update(status, false)
-                }
+                runOnUiThread { testResults = emptyMap() }
+                val passed = ServerTester.testAll(
+                    candidates,
+                    onProgress = { status -> VpnStatus.update(status, false) },
+                    onServerResult = { result ->
+                        runOnUiThread { testResults = testResults + (result.server.id to result) }
+                    }
+                )
                 runOnUiThread { testResults = passed.associateBy { it.server.id } }
                 val best = passed.firstOrNull { it.passed }
                 if (best == null) {
