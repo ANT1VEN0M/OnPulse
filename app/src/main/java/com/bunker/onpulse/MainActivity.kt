@@ -6,9 +6,13 @@ import android.app.ApplicationExitInfo
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.VpnService
+import android.net.TrafficStats
 import android.net.Uri
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -50,6 +54,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
 import java.net.HttpURLConnection
 import java.net.URL
+
+private fun formatTrafficBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val units = listOf("KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var index = -1
+    do { value /= 1024.0; index++ } while (value >= 1024.0 && index < units.lastIndex)
+    return String.format(java.util.Locale.US, "%.1f %s", value, units[index])
+}
 
 private data class PulseTheme(
     val name: String,
@@ -234,6 +247,27 @@ class MainActivity : ComponentActivity() {
     private var message by mutableStateOf("VPN-движок ещё не подключён")
     private var importedServers by mutableStateOf<List<ServerConfig>>(emptyList())
     private var selectedServerId by mutableStateOf<String?>(null)
+    private var autoMode by mutableStateOf(true)
+    private var trafficRxText by mutableStateOf("0 B")
+    private var trafficTxText by mutableStateOf("0 B")
+    private var trafficRxBase = -1L
+    private var trafficTxBase = -1L
+    private val trafficHandler = Handler(Looper.getMainLooper())
+    private val trafficTicker = object : Runnable {
+        override fun run() {
+            val rx = TrafficStats.getUidRxBytes(Process.myUid())
+            val tx = TrafficStats.getUidTxBytes(Process.myUid())
+            if (VpnStatus.connected.value && rx >= 0 && tx >= 0) {
+                if (trafficRxBase < 0 || trafficTxBase < 0) { trafficRxBase = rx; trafficTxBase = tx }
+                trafficRxText = formatTrafficBytes((rx - trafficRxBase).coerceAtLeast(0))
+                trafficTxText = formatTrafficBytes((tx - trafficTxBase).coerceAtLeast(0))
+            } else if (!VpnStatus.connected.value) {
+                trafficRxBase = -1L; trafficTxBase = -1L
+                trafficRxText = "0 B"; trafficTxText = "0 B"
+            }
+            trafficHandler.postDelayed(this, 1000)
+        }
+    }
     private var pendingConfig: String? = null
     @Volatile private var isTestingServers = false
     private var importMessage by mutableStateOf<String?>(null)
@@ -288,6 +322,7 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = false
         }
         permissionGranted = VpnService.prepare(this) == null
+        autoMode = getSharedPreferences("onpulse_ui", MODE_PRIVATE).getBoolean("auto_mode", true)
         readPreviousProcessExit()?.let { VpnStatus.update(it, false) }
         // Start a filtered reader for this process before the user retries VPN.
         // The previous run's file is consumed by readPreviousProcessExit first.
@@ -342,11 +377,24 @@ class MainActivity : ComponentActivity() {
                 onRefreshSubscriptions = ::refreshSubscriptions,
                 onDeleteUnavailable = ::deleteUnavailable,
                 onRunSpeedTest = ::runSpeedTest,
-                onVpnAction = { if (connected) stopVpn() else requestVpnPermission() },
+                autoMode = autoMode,
+                trafficDownload = trafficRxText,
+                trafficUpload = trafficTxText,
+                onAutoModeChange = { enabled ->
+                    autoMode = enabled
+                    getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putBoolean("auto_mode", enabled).apply()
+                },
+                onVpnAction = { if (connected) stopVpn() else if (autoMode) requestVpnPermission() else requestSelectedVpn() },
                 onRunServerCheck = { runServerCheck(autoConnect = false) }
             )
         }
         if (shouldLoadBuiltInMix) window.decorView.post { refreshSubscriptions() }
+        trafficHandler.post(trafficTicker)
+    }
+
+    override fun onDestroy() {
+        trafficHandler.removeCallbacks(trafficTicker)
+        super.onDestroy()
     }
 
     /**
@@ -677,6 +725,10 @@ private fun OnPulseApp(
     permissionGranted: Boolean,
     connected: Boolean,
     message: String,
+    autoMode: Boolean,
+    trafficDownload: String,
+    trafficUpload: String,
+    onAutoModeChange: (Boolean) -> Unit,
     servers: List<ServerConfig>,
     selectedServerId: String?,
     onServerSelected: (String) -> Unit,
@@ -756,7 +808,7 @@ private fun OnPulseApp(
                     } else {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             when (selectedTab) {
-                                0 -> HomeContent(theme, permissionGranted, connected, message, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], crashReportAvailable, onCopyCrashReport, onVpnAction)
+                                0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], crashReportAvailable, onCopyCrashReport, onVpnAction)
                                 2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
                                 else -> ThemePanel(theme, selectedTheme, onThemeSelected)
                             }
@@ -790,7 +842,7 @@ private fun OnPulseApp(
 }
 
 @Composable
-private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, selectedServer: ServerConfig?, testResult: ServerTestResult?, crashReportAvailable: Boolean, onCopyCrashReport: () -> Unit, onVpnAction: () -> Unit) {
+private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, autoMode: Boolean, trafficDownload: String, trafficUpload: String, onAutoModeChange: (Boolean) -> Unit, selectedServer: ServerConfig?, testResult: ServerTestResult?, crashReportAvailable: Boolean, onCopyCrashReport: () -> Unit, onVpnAction: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(8.dp))
         Column(
@@ -817,6 +869,22 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 PowerGlyph(theme.accent, Modifier.size(76.dp))
                 Text(if (connected) "ПОДКЛЮЧЕНО" else if (message.startsWith("Проверка")) "ПРОВЕРКА" else if (message.contains("Подключение…")) "ЗАПУСК" else "НЕ ПОДКЛЮЧЕНО", color = theme.text, fontSize = 13.sp, letterSpacing = 1.sp)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Text("АВТОВЫБОР ЛУЧШЕГО СЕРВЕРА", color = theme.muted, fontSize = 10.sp, letterSpacing = 0.8.sp)
+            Spacer(Modifier.width(10.dp))
+            Switch(checked = autoMode, onCheckedChange = onAutoModeChange)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf("↓ ЗАГРУЗКА" to trafficDownload, "↑ ОТДАЧА" to trafficUpload).forEach { (label, value) ->
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(theme.surface).padding(14.dp)) {
+                    Text(label, color = theme.muted, fontSize = 9.sp, letterSpacing = 0.8.sp)
+                    Spacer(Modifier.height(5.dp))
+                    Text(value, color = theme.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
