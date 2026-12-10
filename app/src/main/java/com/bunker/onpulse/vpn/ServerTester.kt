@@ -4,6 +4,7 @@ import com.bunker.onpulse.ServerConfig
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.Socket
 import java.net.URL
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
@@ -104,8 +105,12 @@ object ServerTester {
             // about the individual subscriptions.
             XrayEngine.startProbeBatch(batch.config)
             engineRunning = true
+            // runXray returning does not guarantee that every local SOCKS
+            // inbound is already listening, especially after a previous VPN
+            // session has just stopped. Never classify servers while the
+            // shared probe engine is still bringing its listeners up.
+            waitForProbeListeners(batch.validIndices)
             probeStarted = true
-            Thread.sleep(250)
 
             val completion = ExecutorCompletionService<EndpointResult>(executor)
             var submitted = 0
@@ -181,6 +186,41 @@ object ServerTester {
         return sortResults(results)
     }
 
+    private fun waitForProbeListeners(validIndices: Set<Int>) {
+        require(validIndices.isNotEmpty()) { "Нет проверочных SOCKS-портов" }
+        val ordered = validIndices.sorted()
+        // A few evenly distributed ports are enough to verify that Xray has
+        // finished creating the batch listeners without opening thousands of
+        // short-lived sockets for large subscriptions.
+        val sampleCount = minOf(ordered.size, 16)
+        val sample = if (sampleCount == ordered.size) ordered else
+            (0 until sampleCount).map { position ->
+                ordered[(position.toLong() * (ordered.size - 1) / (sampleCount - 1)).toInt()]
+            }.distinct()
+        val deadline = System.nanoTime() + 10_000_000_000L
+        var lastMissingPort = -1
+        while (System.nanoTime() < deadline) {
+            lastMissingPort = sample.firstOrNull { index ->
+                val socket = Socket()
+                try {
+                    socket.connect(InetSocketAddress("127.0.0.1", 20000 + index), 250)
+                    false
+                } catch (_: Exception) {
+                    true
+                } finally {
+                    runCatching { socket.close() }
+                }
+            }?.let { 20000 + it } ?: -1
+            if (lastMissingPort == -1) return
+            Thread.sleep(150)
+        }
+        throw IllegalStateException(
+            "Проверочный Xray запустился, но SOCKS-порты не готовы (пример порта: $lastMissingPort). Серверы не признаны мёртвыми."
+        )
+    }
+
+    private fun sortResults(results: List<ServerTestResult>): List<ServerTestResult> =
+        results.sortedWith(compareByDescending<ServerTestResult> { it.passed }.thenBy { it.averageMs })
     private fun sortResults(results: List<ServerTestResult>): List<ServerTestResult> =
         results.sortedWith(compareByDescending<ServerTestResult> { it.passed }.thenBy { it.averageMs })
 
