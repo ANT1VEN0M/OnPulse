@@ -695,7 +695,7 @@ private fun OnPulseApp(
                     } else {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             when (selectedTab) {
-                                0 -> HomeContent(theme, permissionGranted, connected, message, testResults[selectedServerId], crashReportAvailable, onCopyCrashReport, onVpnAction)
+                                0 -> HomeContent(theme, permissionGranted, connected, message, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], crashReportAvailable, onCopyCrashReport, onVpnAction)
                                 2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
                                 else -> ThemePanel(theme, selectedTheme, onThemeSelected)
                             }
@@ -729,9 +729,23 @@ private fun OnPulseApp(
 }
 
 @Composable
-private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, testResult: ServerTestResult?, crashReportAvailable: Boolean, onCopyCrashReport: () -> Unit, onVpnAction: () -> Unit) {
+private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, selectedServer: ServerConfig?, testResult: ServerTestResult?, crashReportAvailable: Boolean, onCopyCrashReport: () -> Unit, onVpnAction: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(8.dp))
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(theme.surface.copy(alpha = 0.94f))
+                .border(1.dp, theme.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
+                .padding(horizontal = 16.dp, vertical = 13.dp)
+        ) {
+            Text("СЕРВЕР ВЫХОДА", color = theme.muted, fontSize = 9.sp, letterSpacing = 1.6.sp)
+            Spacer(Modifier.height(5.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(selectedServer?.name ?: "Сервер не выбран", color = theme.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
+                Text(testResult?.takeIf { it.passed }?.let { "${it.averageMs} мс" } ?: "— ms", color = if (testResult?.passed == true) Color(0xFF3FA879) else theme.muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
         Box(
             Modifier.size(210.dp).clip(CircleShape)
                 .clickable(enabled = !message.startsWith("Проверка") && !message.contains("Подключение…")) { onVpnAction() }
