@@ -6,14 +6,15 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
 import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
-import java.util.concurrent.Future
 
 data class ServerTestResult(
     val server: ServerConfig,
     val passed: Boolean,
     val averageMs: Long,
-    val detail: String
+    val detail: String,
+    val serviceResults: Map<String, Boolean> = emptyMap()
 )
 
 private data class EndpointResult(
@@ -31,13 +32,12 @@ object ServerTester {
         "Gemini" to "https://gemini.google.com/"
     )
 
-    // Все сервисы проверяются параллельно, а общий пул ограничивает нагрузку.
-    // 32 одновременных GET-запроса вместо четырёх последовательных запросов на сервер.
     private const val MAX_PARALLEL_REQUESTS = 32
 
     fun testAll(
         servers: List<ServerConfig>,
-        onProgress: (String) -> Unit
+        onProgress: (String) -> Unit,
+        onServerResult: (ServerTestResult) -> Unit = {}
     ): List<ServerTestResult> {
         if (servers.isEmpty()) return emptyList()
 
@@ -48,59 +48,73 @@ object ServerTester {
             onProgress("Подготовка проверки: ${servers.size} серверов")
             val batch = XrayEngine.buildProbeBatchConfig(servers.map { it.raw })
             batch.errors.forEach { (index, reason) ->
-                results.add(ServerTestResult(servers[index], false, Long.MAX_VALUE, "Конфигурация отклонена: $reason"))
+                val result = ServerTestResult(
+                    servers[index], false, Long.MAX_VALUE,
+                    "Конфигурация отклонена: $reason",
+                    targets.associate { it.first to false }
+                )
+                results.add(result)
+                onServerResult(result)
             }
-            if (batch.validIndices.isEmpty()) return results.sortedBy { it.server.name }
+            if (batch.validIndices.isEmpty()) return sortResults(results)
 
             XrayEngine.startProbeBatch(batch.config)
             engineRunning = true
             Thread.sleep(250)
 
-            val jobs = mutableListOf<Future<EndpointResult>>()
-            servers.forEachIndexed { index, server ->
+            val completion = ExecutorCompletionService<EndpointResult>(executor)
+            var submitted = 0
+            servers.forEachIndexed { index, _ ->
                 if (index !in batch.validIndices) return@forEachIndexed
                 val proxyPort = 20000 + index
                 targets.forEach { (name, endpoint) ->
-                    jobs += executor.submit(Callable {
-                        checkEndpoint(index, name, endpoint, proxyPort)
-                    })
+                    completion.submit(Callable { checkEndpoint(index, name, endpoint, proxyPort) })
+                    submitted++
                 }
             }
 
-            val collected = mutableListOf<EndpointResult>()
-            jobs.forEachIndexed { completed, future ->
-                val result = try {
-                    future.get()
-                } catch (error: Exception) {
-                    EndpointResult(-1, "Проверка", null, error.message ?: "Ошибка потока")
+            val collected = mutableMapOf<Int, MutableList<EndpointResult>>()
+            repeat(submitted) { completed ->
+                val result = runCatching { completion.take().get() }.getOrElse {
+                    EndpointResult(-1, "Проверка", null, it.message ?: "Ошибка потока")
                 }
-                if (result.serverIndex >= 0) collected += result
-                if ((completed + 1) % 4 == 0 || completed == jobs.lastIndex) {
-                    onProgress("Проверено сервисов: ${completed + 1}/${jobs.size}")
+                if (result.serverIndex >= 0) {
+                    val checks = collected.getOrPut(result.serverIndex) { mutableListOf() }
+                    checks.add(result)
+                    if (checks.size == targets.size) {
+                        val server = servers[result.serverIndex]
+                        val times = checks.mapNotNull { it.elapsedMs }
+                        val failures = checks.filter { it.failure != null }
+                        val passed = failures.isEmpty() && times.size == targets.size
+                        val serviceResults = targets.associate { target ->
+                            target.first to checks.any { it.service == target.first && it.failure == null }
+                        }
+                        val serverResult = ServerTestResult(
+                            server = server,
+                            passed = passed,
+                            averageMs = if (times.size == targets.size) times.average().toLong() else Long.MAX_VALUE,
+                            detail = if (passed) "Все сервисы доступны"
+                                else failures.joinToString("; ") { it.failure.orEmpty() }.ifBlank { "Не все сервисы ответили" },
+                            serviceResults = serviceResults
+                        )
+                        results.add(serverResult)
+                        onServerResult(serverResult)
+                    }
                 }
-            }
-
-            servers.forEachIndexed { index, server ->
-                if (index !in batch.validIndices) return@forEachIndexed
-                val checks = collected.filter { it.serverIndex == index }
-                val failures = checks.filter { it.failure != null }.mapNotNull { it.failure }
-                val times = checks.mapNotNull { it.elapsedMs }
-                val passed = checks.size == targets.size && failures.isEmpty() && times.size == targets.size
-                val average = if (times.isEmpty()) Long.MAX_VALUE else times.average().toLong()
-                results.add(
-                    ServerTestResult(
-                        server = server,
-                        passed = passed,
-                        averageMs = average,
-                        detail = if (passed) "Все сервисы доступны" else failures.joinToString("; ").ifBlank { "Не все сервисы ответили" }
-                    )
-                )
+                if ((completed + 1) % 4 == 0 || completed == submitted - 1) {
+                    onProgress("Проверено запросов: ${completed + 1}/$submitted")
+                }
             }
         } catch (error: Exception) {
             val reason = error.message ?: error.javaClass.simpleName
             servers.forEach { server ->
                 if (results.none { it.server.id == server.id }) {
-                    results.add(ServerTestResult(server, false, Long.MAX_VALUE, "Ошибка запуска проверки: $reason"))
+                    val failed = ServerTestResult(
+                        server, false, Long.MAX_VALUE, "Ошибка проверки: $reason",
+                        targets.associate { it.first to false }
+                    )
+                    results.add(failed)
+                    onServerResult(failed)
                 }
             }
         } finally {
@@ -108,8 +122,11 @@ object ServerTester {
             if (engineRunning) XrayEngine.stop()
         }
 
-        return results.sortedWith(compareByDescending<ServerTestResult> { it.passed }.thenBy { it.averageMs })
+        return sortResults(results)
     }
+
+    private fun sortResults(results: List<ServerTestResult>): List<ServerTestResult> =
+        results.sortedWith(compareByDescending<ServerTestResult> { it.passed }.thenBy { it.averageMs })
 
     private fun checkEndpoint(
         serverIndex: Int,
@@ -126,7 +143,6 @@ object ServerTester {
             connection.requestMethod = "GET"
             connection.connectTimeout = 2500
             connection.readTimeout = 3000
-            // 3xx тоже считается доступностью; не тратим время на цепочки редиректов.
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("User-Agent", "OnPulse-Android/1.0")
             val status = connection.responseCode
