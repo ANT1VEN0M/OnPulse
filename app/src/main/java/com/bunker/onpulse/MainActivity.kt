@@ -715,7 +715,8 @@ class MainActivity : ComponentActivity() {
         Thread {
             try {
                 val content = fetchSubscriptionBody(url)
-                val sourceName = rawName.trim().ifBlank { runCatching { URL(url).host }.getOrDefault("Подписка") }
+                val sourceName = subscriptionNameOverrides[url]
+                    ?: rawName.trim().ifBlank { runCatching { URL(url).host }.getOrDefault("Подписка") }
                 val parsed = ServerConfigParser.parse(content).map {
                     it.copy(subscriptionId = url, subscriptionName = sourceName)
                 }
@@ -807,7 +808,8 @@ class MainActivity : ComponentActivity() {
             urls.forEach { url ->
                 try {
                     val body = fetchSubscriptionBody(url)
-                    val sourceName = importedServers.firstOrNull { it.subscriptionId == url }?.subscriptionName
+                    val sourceName = subscriptionNameOverrides[url]
+                        ?: importedServers.firstOrNull { it.subscriptionId == url }?.subscriptionName
                         ?: if (url == BUNKER_MIX_URL) "🔀 Бункер MIX" else runCatching { URL(url).host }.getOrDefault("Подписка")
                     val refreshed = ServerConfigParser.parse(body)
                     if (refreshed.isNotEmpty()) {
