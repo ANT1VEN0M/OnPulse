@@ -70,10 +70,10 @@ jobs:
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
           if gh release view "$TAG" --repo ANT1VEN0M/OnPulse >/dev/null 2>&1; then
-            gh release upload "$TAG" release/OnPulse.apk --repo ANT1VEN0M/OnPulse-Releases --clobber
+            gh release upload "$TAG" release/OnPulse.apk --repo ANT1VEN0M/OnPulse --clobber
           else
             gh release create "$TAG" release/OnPulse.apk \
-              --repo ANT1VEN0M/OnPulse-Releases \
+              --repo ANT1VEN0M/OnPulse \
               --target main \
               --title "OnPulse ${TAG}" \
               --notes-file RELEASE_NOTES_0.5.0_RU.md
@@ -91,20 +91,20 @@ jobs:
           test "$TAG" = "v$VERSION_NAME"
           SHA256="$(cat release/sha256.txt)"
           NOTES="$(tr '\n' ' ' < RELEASE_NOTES_0.5.0_RU.md)"
-          DOWNLOAD_URL="https://github.com/ANT1VEN0M/OnPulse-Releases/releases/download/${TAG}/OnPulse.apk"
+          DOWNLOAD_URL="https://github.com/ANT1VEN0M/OnPulse/releases/download/${TAG}/OnPulse.apk"
           jq -n --arg version "$VERSION_NAME" --argjson versionCode "$VERSION_CODE" \
             --arg downloadUrl "$DOWNLOAD_URL" --arg sha256 "$SHA256" \
             --arg releaseNotes "$NOTES" \
             '{version:$version,versionCode:$versionCode,downloadUrl:$downloadUrl,sha256:$sha256,releaseNotes:$releaseNotes}' \
             > release/version.json
           CONTENT="$(base64 -w0 release/version.json)"
-          EXISTING_SHA="$(gh api repos/ANT1VEN0M/OnPulse-Releases/contents/version.json --jq .sha 2>/dev/null || true)"
+          EXISTING_SHA="$(gh api repos/ANT1VEN0M/OnPulse/contents/version.json --jq .sha 2>/dev/null || true)"
           if [ -n "$EXISTING_SHA" ]; then
-            gh api --method PUT repos/ANT1VEN0M/OnPulse-Releases/contents/version.json \
+            gh api --method PUT repos/ANT1VEN0M/OnPulse/contents/version.json \
               -f message="Update OnPulse release manifest to ${TAG}" \
               -f content="$CONTENT" -f branch=main -f sha="$EXISTING_SHA"
           else
-            gh api --method PUT repos/ANT1VEN0M/OnPulse-Releases/contents/version.json \
+            gh api --method PUT repos/ANT1VEN0M/OnPulse/contents/version.json \
               -f message="Publish OnPulse release manifest ${TAG}" \
               -f content="$CONTENT" -f branch=main
           fi
