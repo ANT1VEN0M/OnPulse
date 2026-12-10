@@ -212,7 +212,8 @@ object ServerTester {
         // finished creating the batch listeners without opening thousands of
         // short-lived sockets for large subscriptions.
         val sampleCount = minOf(ordered.size, 16)
-        val sample = if (sampleCount == ordered.size) ordered else
+        // Avoid dividing by (sampleCount - 1) when a single server is tested.
+        val sample = if (sampleCount <= 1 || sampleCount == ordered.size) ordered else
             (0 until sampleCount).map { position ->
                 ordered[(position.toLong() * (ordered.size - 1) / (sampleCount - 1)).toInt()]
             }.distinct()
