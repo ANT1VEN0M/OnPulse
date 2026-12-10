@@ -72,8 +72,15 @@ internal object XrayEngine {
                 when (method.name) {
                     "protectFd" -> {
                         val fd = (args?.firstOrNull() as? Number)?.toInt() ?: -1
-                        val currentService = activeService.get()?.get()
-                        fd >= 0 && currentService?.protect(fd) == true
+                        if (fd < 0) {
+                            false
+                        } else {
+                            // The controller is process-global and remains registered after
+                            // VpnService teardown. Standalone server probes run with no TUN,
+                            // so their sockets must be allowed without calling protect().
+                            val currentService = activeService.get()?.get()
+                            currentService?.protect(fd) ?: true
+                        }
                     }
                     "toString" -> "OnPulseSocketProtection"
                     "hashCode" -> System.identityHashCode(proxy)
