@@ -8,7 +8,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Bounded persistent event journal. Never log raw profiles, credentials or Xray JSON. */
+/** Bounded persistent event journal; copied by the user from the home screen. Never log raw profiles, credentials or Xray JSON. */
 internal object DiagnosticsLog {
     private const val FILE_NAME = "onpulse_diagnostics.log"
     private const val MAX_FILE_BYTES = 512 * 1024L
