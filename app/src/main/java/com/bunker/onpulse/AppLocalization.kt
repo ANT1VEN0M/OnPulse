@@ -45,7 +45,9 @@ private val english = mapOf(
     "Выбери цвет интерфейса" to "Choose interface color", "СВОЙ ЦВЕТ АКЦЕНТА" to "CUSTOM ACCENT COLOR",
     "Введи любой HEX-цвет — кнопки, индикаторы и подсветка плавно изменят оттенок." to "Enter any HEX color to change buttons, indicators and highlights.",
     "ФОНОВОЕ ИЗОБРАЖЕНИЕ" to "BACKGROUND IMAGE", "СБРОСИТЬ ФОН" to "RESET BACKGROUND",
-    "Готовые темы можно оставить как основу и менять цвет акцента отдельно." to "Keep a preset theme and customize its accent color separately."
+    "Готовые темы можно оставить как основу и менять цвет акцента отдельно." to "Keep a preset theme and customize its accent color separately.",
+    "ЯЗЫК ПРИЛОЖЕНИЯ" to "APP LANGUAGE", "Системный язык" to "System language",
+    "Главная" to "Home", "Серверы" to "Servers", "Маршрут" to "Routing", "Спидтест" to "Speed test", "Настройки" to "Settings"
 )
 
 private val german = mapOf(
@@ -88,7 +90,9 @@ private val german = mapOf(
     "Выбери цвет интерфейса" to "Wähle die Oberflächenfarbe", "СВОЙ ЦВЕТ АКЦЕНТА" to "EIGENE AKZENTFARBE",
     "Введи любой HEX-цвет — кнопки, индикаторы и подсветка плавно изменят оттенок." to "Gib einen HEX-Farbwert ein, um Schaltflächen, Anzeigen und Hervorhebungen anzupassen.",
     "ФОНОВОЕ ИЗОБРАЖЕНИЕ" to "HINTERGRUNDBILD", "СБРОСИТЬ ФОН" to "HINTERGRUND ZURÜCKSETZEN",
-    "Готовые темы можно оставить как основу и менять цвет акцента отдельно." to "Du kannst ein Design beibehalten und die Akzentfarbe separat ändern."
+    "Готовые темы можно оставить как основу и менять цвет акцента отдельно." to "Du kannst ein Design beibehalten und die Akzentfarbe separat ändern.",
+    "ЯЗЫК ПРИЛОЖЕНИЯ" to "APP-SPRACHE", "Системный язык" to "Systemsprache",
+    "Главная" to "Startseite", "Серверы" to "Server", "Маршрут" to "Routing", "Спидтест" to "Geschwindigkeitstest", "Настройки" to "Einstellungen"
 )
 
 private val turkish = mapOf(
@@ -131,7 +135,9 @@ private val turkish = mapOf(
     "Выбери цвет интерфейса" to "Arayüz rengini seç", "СВОЙ ЦВЕТ АКЦЕНТА" to "ÖZEL VURGU RENGİ",
     "Введи любой HEX-цвет — кнопки, индикаторы и подсветка плавно изменят оттенок." to "Düğmeleri, göstergeleri ve vurguları değiştirmek için bir HEX rengi gir.",
     "ФОНОВОЕ ИЗОБРАЖЕНИЕ" to "ARKA PLAN GÖRSELİ", "СБРОСИТЬ ФОН" to "ARKA PLANI SIFIRLA",
-    "Готовые темы можно оставить как основу и менять цвет акцента отдельно." to "Hazır temayı koruyup vurgu rengini ayrıca değiştirebilirsin."
+    "Готовые темы можно оставить как основу и менять цвет акцента отдельно." to "Hazır temayı koruyup vurgu rengini ayrıca değiştirebilirsin.",
+    "ЯЗЫК ПРИЛОЖЕНИЯ" to "UYGULAMA DİLİ", "Системный язык" to "Sistem dili",
+    "Главная" to "Ana sayfa", "Серверы" to "Sunucular", "Маршрут" to "Yönlendirme", "Спидтест" to "Hız testi", "Настройки" to "Ayarlar"
 )
 
 @Composable
