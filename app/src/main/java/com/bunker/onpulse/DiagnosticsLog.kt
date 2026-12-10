@@ -68,9 +68,9 @@ internal object DiagnosticsLog {
             append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
             append("PID: ").append(Process.myPid()).append("\n\n")
             append("=== APP EVENT LOG ===\n").append(own.ifBlank { "No app events recorded." }).append('\n')
-            if (previousCrash.isNotBlank()) append("\n=== PREVIOUS PROCESS CRASH ===\n").append(previousCrash.takeLast(24000)).append('\n')
-            if (filteredLogcat.isNotBlank()) append("\n=== FILTERED NATIVE LOGCAT ===\n").append(filteredLogcat.takeLast(24000)).append('\n')
-        }.takeLast(90000)
+            if (previousCrash.isNotBlank()) append("\n=== PREVIOUS PROCESS CRASH ===\n").append(previousCrash.takeLast(5000)).append('\n')
+            if (filteredLogcat.isNotBlank()) append("\n=== FILTERED NATIVE LOGCAT ===\n").append(filteredLogcat.takeLast(5000)).append('\n')
+        }.takeLast(28000)
     }
 
     fun clear(context: Context) {
