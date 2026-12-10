@@ -18,6 +18,8 @@ data class ServerConfig(
 )
 
 object ServerConfigParser {
+    private fun stableId(raw: String): String = UUID.nameUUIDFromBytes(raw.toByteArray(Charsets.UTF_8)).toString()
+
     fun parse(text: String): List<ServerConfig> {
         val result = mutableListOf<ServerConfig>()
         val seen = mutableSetOf<String>()
@@ -37,7 +39,7 @@ object ServerConfigParser {
                         val host = json.optString("add")
                         val port = json.optString("port").toIntOrNull() ?: 0
                         if (host.isNotBlank() && port in 1..65535) {
-                            add(ServerConfig(UUID.randomUUID().toString(),
+                            add(ServerConfig(stableId(line),
                                 json.optString("ps").ifBlank { "$host:$port" }, "VMess", host, port, line))
                         }
                     }
@@ -80,7 +82,7 @@ object ServerConfigParser {
         }
         if (host.isBlank() || port !in 1..65535) return null
         val name = uri.fragment?.let { Uri.decode(it) }.orEmpty().ifBlank { "$protocol — $host" }
-        ServerConfig(UUID.randomUUID().toString(), name, protocol, host, port, raw)
+        ServerConfig(stableId(raw), name, protocol, host, port, raw)
     }.getOrNull()
 
     private fun decodeBase64(value: String): String? {

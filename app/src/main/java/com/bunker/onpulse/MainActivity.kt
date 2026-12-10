@@ -6,9 +6,13 @@ import android.app.ApplicationExitInfo
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.VpnService
+import android.net.TrafficStats
 import android.net.Uri
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Process
 import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -50,6 +54,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.ContentScale
 import java.net.HttpURLConnection
 import java.net.URL
+
+private fun formatTrafficBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val units = listOf("KB", "MB", "GB", "TB")
+    var value = bytes.toDouble()
+    var index = -1
+    do { value /= 1024.0; index++ } while (value >= 1024.0 && index < units.lastIndex)
+    return String.format(java.util.Locale.US, "%.1f %s", value, units[index])
+}
 
 private data class PulseTheme(
     val name: String,
@@ -227,11 +240,34 @@ private fun decodeNativeTombstone(data: ByteArray): String {
     return out.toString().ifBlank { "Tombstone получен (${data.size} байт), структура не распознана." }
 }
 
+private const val BUNKER_MIX_URL = "https://hub.mos.ru/akelladejavu/bunker/-/raw/main/BLWL_MIX.txt"
+
 class MainActivity : ComponentActivity() {
     private var permissionGranted by mutableStateOf(false)
     private var message by mutableStateOf("VPN-движок ещё не подключён")
     private var importedServers by mutableStateOf<List<ServerConfig>>(emptyList())
     private var selectedServerId by mutableStateOf<String?>(null)
+    private var autoMode by mutableStateOf(true)
+    private var trafficRxText by mutableStateOf("0 B")
+    private var trafficTxText by mutableStateOf("0 B")
+    private var trafficRxBase = -1L
+    private var trafficTxBase = -1L
+    private val trafficHandler = Handler(Looper.getMainLooper())
+    private val trafficTicker = object : Runnable {
+        override fun run() {
+            val rx = TrafficStats.getUidRxBytes(Process.myUid())
+            val tx = TrafficStats.getUidTxBytes(Process.myUid())
+            if (VpnStatus.connected.value && rx >= 0 && tx >= 0) {
+                if (trafficRxBase < 0 || trafficTxBase < 0) { trafficRxBase = rx; trafficTxBase = tx }
+                trafficRxText = formatTrafficBytes((rx - trafficRxBase).coerceAtLeast(0))
+                trafficTxText = formatTrafficBytes((tx - trafficTxBase).coerceAtLeast(0))
+            } else if (!VpnStatus.connected.value) {
+                trafficRxBase = -1L; trafficTxBase = -1L
+                trafficRxText = "0 B"; trafficTxText = "0 B"
+            }
+            trafficHandler.postDelayed(this, 1000)
+        }
+    }
     private var pendingConfig: String? = null
     @Volatile private var isTestingServers = false
     private var importMessage by mutableStateOf<String?>(null)
@@ -286,6 +322,7 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightNavigationBars = false
         }
         permissionGranted = VpnService.prepare(this) == null
+        autoMode = getSharedPreferences("onpulse_ui", MODE_PRIVATE).getBoolean("auto_mode", true)
         readPreviousProcessExit()?.let { VpnStatus.update(it, false) }
         // Start a filtered reader for this process before the user retries VPN.
         // The previous run's file is consumed by readPreviousProcessExit first.
@@ -295,7 +332,10 @@ class MainActivity : ComponentActivity() {
         selectedServerId = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
             .getString("selected_server_id", importedServers.firstOrNull()?.id)
             ?.takeIf { id -> importedServers.any { it.id == id } }
-        subscriptionUrls = getSharedPreferences("onpulse_ui", MODE_PRIVATE).getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
+        val prefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
+        val savedSubscriptionUrls = prefs.getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
+        subscriptionUrls = (savedSubscriptionUrls + BUNKER_MIX_URL).distinct()
+        prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet()).apply()
         setContent {
             val runtimeMessage by VpnStatus.message.collectAsState()
             val connected by VpnStatus.connected.collectAsState()
@@ -336,10 +376,25 @@ class MainActivity : ComponentActivity() {
                 onRefreshSubscriptions = ::refreshSubscriptions,
                 onDeleteUnavailable = ::deleteUnavailable,
                 onRunSpeedTest = ::runSpeedTest,
-                onVpnAction = { if (connected) stopVpn() else requestVpnPermission() },
+                autoMode = autoMode,
+                trafficDownload = trafficRxText,
+                trafficUpload = trafficTxText,
+                onAutoModeChange = { enabled ->
+                    autoMode = enabled
+                    getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putBoolean("auto_mode", enabled).apply()
+                },
+                onVpnAction = { if (connected) stopVpn() else if (autoMode) requestVpnPermission() else requestSelectedVpn() },
                 onRunServerCheck = { runServerCheck(autoConnect = false) }
             )
         }
+        // Refresh all saved feeds on every launch; stale nodes remain if the network is unavailable.
+        window.decorView.post { refreshSubscriptions() }
+        trafficHandler.post(trafficTicker)
+    }
+
+    override fun onDestroy() {
+        trafficHandler.removeCallbacks(trafficTicker)
+        super.onDestroy()
     }
 
     /**
@@ -506,7 +561,7 @@ class MainActivity : ComponentActivity() {
                         readSubscriptionBody(connection)
                     } finally { connection.disconnect() }
                     val sourceName = importedServers.firstOrNull { it.subscriptionId == url }?.subscriptionName
-                        ?: runCatching { URL(url).host }.getOrDefault("Подписка")
+                        ?: if (url == BUNKER_MIX_URL) "🔀 Бункер MIX" else runCatching { URL(url).host }.getOrDefault("Подписка")
                     val refreshed = ServerConfigParser.parse(body)
                     if (refreshed.isNotEmpty()) {
                         refreshedByUrl[url] = refreshed.map { it.copy(subscriptionId = url, subscriptionName = sourceName) }
@@ -521,7 +576,8 @@ class MainActivity : ComponentActivity() {
                 val refreshedIds = refreshedByUrl.keys
                 val kept = importedServers.filterNot { it.subscriptionId in refreshedIds }
                 val refreshed = refreshedByUrl.values.flatten()
-                saveServers((kept + refreshed).distinctBy { it.raw })
+                // Prefer freshly parsed subscription metadata when the same raw node exists twice.
+                saveServers((refreshed + kept).distinctBy { it.raw })
                 importMessage = "Подписок обновлено: ${refreshedByUrl.size}. Серверов: ${importedServers.size}." +
                     if (errors.isNotEmpty()) " Ошибки: ${errors.joinToString()}" else ""
                 isLoadingSubscription = false
@@ -626,14 +682,18 @@ class MainActivity : ComponentActivity() {
                 if (best == null) {
                     val reason = passed.firstOrNull()?.detail ?: "Проверка не вернула результатов"
                     VpnStatus.update("Нет прошедших серверов (${passed.size}/${candidates.size}). Причина: $reason", false)
-                } else {
+                } else if (autoConnect) {
                     selectedServerId = best.server.id
-                    if (autoConnect) {
-                        VpnStatus.update("Сервер: ${best.server.name} · ${best.averageMs} мс. Подключение…", false)
-                        startVpn(best.server.raw)
-                    } else {
-                        VpnStatus.update("Проверка завершена. Живых серверов: ${passed.count { it.passed }}. Выбери сервер и нажми Пуск.", false)
+                    getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putString("selected_server_id", best.server.id).apply()
+                    VpnStatus.update("Сервер: ${best.server.name} · ${best.averageMs} мс. Подключение…", false)
+                    startVpn(best.server.raw)
+                } else {
+                    // A manual scan must not silently replace the server the user selected.
+                    if (selectedServerId == null || candidates.none { it.id == selectedServerId }) {
+                        selectedServerId = best.server.id
+                        getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putString("selected_server_id", best.server.id).apply()
                     }
+                    VpnStatus.update("Проверка завершена. Живых серверов: ${passed.count { it.passed }}. Выбранный сервер сохранён — нажми Пуск, если он прошёл проверку.", false)
                 }
             } catch (error: Throwable) {
                 VpnStatus.update("Ошибка проверки: ${error.message ?: "неизвестная ошибка"}", false)
@@ -666,6 +726,10 @@ private fun OnPulseApp(
     permissionGranted: Boolean,
     connected: Boolean,
     message: String,
+    autoMode: Boolean,
+    trafficDownload: String,
+    trafficUpload: String,
+    onAutoModeChange: (Boolean) -> Unit,
     servers: List<ServerConfig>,
     selectedServerId: String?,
     onServerSelected: (String) -> Unit,
@@ -745,7 +809,7 @@ private fun OnPulseApp(
                     } else {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             when (selectedTab) {
-                                0 -> HomeContent(theme, permissionGranted, connected, message, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], crashReportAvailable, onCopyCrashReport, onVpnAction)
+                                0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], crashReportAvailable, onCopyCrashReport, onVpnAction)
                                 2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
                                 else -> ThemePanel(theme, selectedTheme, onThemeSelected)
                             }
@@ -779,7 +843,7 @@ private fun OnPulseApp(
 }
 
 @Composable
-private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, selectedServer: ServerConfig?, testResult: ServerTestResult?, crashReportAvailable: Boolean, onCopyCrashReport: () -> Unit, onVpnAction: () -> Unit) {
+private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, autoMode: Boolean, trafficDownload: String, trafficUpload: String, onAutoModeChange: (Boolean) -> Unit, selectedServer: ServerConfig?, testResult: ServerTestResult?, crashReportAvailable: Boolean, onCopyCrashReport: () -> Unit, onVpnAction: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(8.dp))
         Column(
@@ -806,6 +870,22 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 PowerGlyph(theme.accent, Modifier.size(76.dp))
                 Text(if (connected) "ПОДКЛЮЧЕНО" else if (message.startsWith("Проверка")) "ПРОВЕРКА" else if (message.contains("Подключение…")) "ЗАПУСК" else "НЕ ПОДКЛЮЧЕНО", color = theme.text, fontSize = 13.sp, letterSpacing = 1.sp)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+            Text("АВТОВЫБОР ЛУЧШЕГО СЕРВЕРА", color = theme.muted, fontSize = 10.sp, letterSpacing = 0.8.sp)
+            Spacer(Modifier.width(10.dp))
+            Switch(checked = autoMode, onCheckedChange = onAutoModeChange)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf("↓ ЗАГРУЗКА" to trafficDownload, "↑ ОТДАЧА" to trafficUpload).forEach { (label, value) ->
+                Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(theme.surface).padding(14.dp)) {
+                    Text(label, color = theme.muted, fontSize = 9.sp, letterSpacing = 0.8.sp)
+                    Spacer(Modifier.height(5.dp))
+                    Text(value, color = theme.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
         Spacer(Modifier.height(14.dp))
@@ -949,7 +1029,7 @@ private fun ServersPanel(
     isLoadingSubscription: Boolean,
     importMessage: String?,
     onImport: () -> Unit,
-    onAddSubscription: (String) -> Unit,
+    onAddSubscription: (String, String) -> Unit,
     onRefreshSubscriptions: () -> Unit,
     onDeleteUnavailable: () -> Unit,
     onRunServerCheck: () -> Unit,
@@ -958,7 +1038,22 @@ private fun ServersPanel(
 ) {
     var subscriptionUrl by remember { mutableStateOf("") }
     var subscriptionName by remember { mutableStateOf("") }
-    val groupedServers = servers.groupBy { it.subscriptionId ?: "__local__" }.toSortedMap()
+    var serverSearch by remember { mutableStateOf("") }
+    var serverFilter by remember { mutableStateOf("Все") }
+    val visibleServers = servers.filter { server ->
+        val query = serverSearch.trim()
+        val matchesSearch = query.isBlank() || listOf(server.name, server.address, server.protocol, server.subscriptionName.orEmpty()).any { it.contains(query, ignoreCase = true) }
+        val result = testResults[server.id]
+        val matchesFilter = when (serverFilter) {
+            "Живые" -> result?.passed == true
+            "Проблемные" -> result != null && !result.passed
+            "Не проверены" -> result == null
+            else -> true
+        }
+        matchesSearch && matchesFilter
+    }
+    val groupedServers = visibleServers.groupBy { it.subscriptionId ?: "__local__" }
+        .toSortedMap(compareBy<String> { when (it) { BUNKER_MIX_URL -> 0; "__local__" -> 2; else -> 1 } }.thenBy { it })
     var expandedGroups by remember(groupedServers.keys.toList()) { mutableStateOf(groupedServers.keys.toSet()) }
     LazyColumn(
         modifier = modifier,
@@ -970,6 +1065,27 @@ private fun ServersPanel(
         }
         item(key = "servers_count") {
             Text("СОХРАНЕНО: ${servers.size} · ЖИВЫХ: ${testResults.values.count { it.passed }}", color = theme.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
+        }
+        item(key = "server_search") {
+            OutlinedTextField(
+                value = serverSearch,
+                onValueChange = { serverSearch = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Поиск сервера") },
+                placeholder = { Text("Название, страна, адрес, протокол") }
+            )
+        }
+        item(key = "server_filters") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf("Все", "Живые", "Проблемные", "Не проверены").forEach { filter ->
+                    FilterChip(
+                        selected = serverFilter == filter,
+                        onClick = { serverFilter = filter },
+                        label = { Text(filter, fontSize = 10.sp) }
+                    )
+                }
+            }
         }
         item(key = "server_check") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -998,6 +1114,16 @@ private fun ServersPanel(
                     .padding(14.dp)
             ) {
                 Text("ПОДПИСКИ · $subscriptionCount", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(theme.background.copy(alpha = 0.75f)).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    DepthIcon("globe", theme.accent, Modifier.size(25.dp))
+                    Spacer(Modifier.width(9.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("🔀 БУНКЕР MIX", color = theme.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Встроенная подписка · обновляется вместе с остальными", color = theme.muted, fontSize = 9.sp)
+                    }
+                    Text("AUTO", color = Color(0xFF3FA879), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = subscriptionName,
@@ -1063,6 +1189,10 @@ private fun ServersPanel(
                         Text("ИМПОРТ КОНФИГУРАЦИЙ", color = Color.White)
                     }
                 }
+            }
+        } else if (visibleServers.isEmpty()) {
+            item(key = "servers_no_matches") {
+                Text("По этому фильтру серверов нет. Измени поиск или выбери «Все». ", color = theme.muted, fontSize = 12.sp)
             }
         } else {
             groupedServers.forEach { (groupId, groupServers) ->
