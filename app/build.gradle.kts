@@ -4,15 +4,32 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 android {
+    val releaseStorePath = System.getenv("ONPULSE_STORE_FILE")
+    signingConfigs {
+        create("release") {
+            if (!releaseStorePath.isNullOrBlank()) {
+                storeFile = file(releaseStorePath)
+                storePassword = System.getenv("ONPULSE_STORE_PASSWORD")
+                keyAlias = System.getenv("ONPULSE_KEY_ALIAS")
+                keyPassword = System.getenv("ONPULSE_KEY_PASSWORD")
+            }
+        }
+    }
     namespace = "com.bunker.onpulse"
     compileSdk = 35
     defaultConfig {
         applicationId = "com.bunker.onpulse"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         ndk { abiFilters += listOf("arm64-v8a") }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
     }
     buildFeatures { compose = true }
     compileOptions {
