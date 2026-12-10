@@ -507,6 +507,50 @@ private fun ServersPanel(
         item(key = "servers_count") {
             Text("СОХРАНЕНО: ${servers.size}", color = theme.muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
         }
+        item(key = "subscription_controls") {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                    .background(theme.surface.copy(alpha = 0.96f))
+                    .border(1.dp, theme.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
+                    .padding(14.dp)
+            ) {
+                Text("ПОДПИСКИ · $subscriptionCount", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = subscriptionUrl,
+                    onValueChange = { subscriptionUrl = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = !isLoadingSubscription,
+                    label = { Text("Ссылка на подписку") },
+                    placeholder = { Text("https://example.com/sub") }
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onAddSubscription(subscriptionUrl); subscriptionUrl = "" },
+                        enabled = subscriptionUrl.isNotBlank() && !isLoadingSubscription,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.buttonColors(containerColor = theme.accent)
+                    ) { Text(if (isLoadingSubscription) "ЗАГРУЗКА…" else "ДОБАВИТЬ", color = Color.White) }
+                    if (subscriptionCount > 0) {
+                        OutlinedButton(onClick = onRefreshSubscriptions, enabled = !isLoadingSubscription) {
+                            Text("ОБНОВИТЬ")
+                        }
+                    }
+                }
+            }
+        }
+        val unavailableCount = testResults.values.count { !it.passed }
+        if (unavailableCount > 0) {
+            item(key = "delete_unavailable") {
+                OutlinedButton(
+                    onClick = onDeleteUnavailable,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = theme.accent)
+                ) { Text("УДАЛИТЬ НЕДОСТУПНЫЕ · $unavailableCount") }
+            }
+        }
         if (servers.isEmpty()) {
             item(key = "servers_empty") {
                 Column(
