@@ -517,6 +517,61 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
 }
 
 @Composable
+private fun SpeedTestPanel(
+    theme: PulseTheme,
+    connected: Boolean,
+    running: Boolean,
+    status: String,
+    result: SpeedTestResult?,
+    onRun: () -> Unit
+) {
+    Column(Modifier.fillMaxWidth().padding(top = 30.dp)) {
+        Text("SPEED TEST", color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
+        Spacer(Modifier.height(8.dp))
+        Text("Измерение через активный VPN-туннель", color = theme.muted, fontSize = 12.sp)
+        Spacer(Modifier.height(20.dp))
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp))
+                .background(theme.surface.copy(alpha = 0.96f))
+                .border(1.dp, theme.muted.copy(alpha = 0.22f), RoundedCornerShape(22.dp))
+                .padding(20.dp)
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                SpeedMetric("PING", result?.latencyMs?.let { "$it ms" } ?: "—", theme)
+                SpeedMetric("DOWNLOAD", result?.let { String.format(java.util.Locale.US, "%.1f", it.downloadMbps) + " Mbps" } ?: "—", theme)
+                SpeedMetric("UPLOAD", result?.let { String.format(java.util.Locale.US, "%.1f", it.uploadMbps) + " Mbps" } ?: "—", theme)
+            }
+            Spacer(Modifier.height(20.dp))
+            Text(status, color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = onRun,
+                enabled = connected && !running,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = theme.accent)
+            ) {
+                Text(if (running) "ИДЁТ ТЕСТ…" else "ЗАПУСТИТЬ SPEED TEST", color = Color.White)
+            }
+            if (!connected) {
+                Spacer(Modifier.height(8.dp))
+                Text("Сначала подключи VPN — иначе измерение будет не через туннель.", color = theme.muted, fontSize = 11.sp)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Text("Тест использует реальные HTTP-загрузку и отправку данных. Результаты не подставляются искусственно.", color = theme.muted, fontSize = 11.sp, lineHeight = 17.sp)
+    }
+}
+
+@Composable
+private fun SpeedMetric(label: String, value: String, theme: PulseTheme) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.widthIn(min = 70.dp)) {
+        Text(label, color = theme.muted, fontSize = 9.sp, letterSpacing = 0.8.sp)
+        Spacer(Modifier.height(8.dp))
+        Text(value, color = theme.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
 private fun SimplePanel(theme: PulseTheme, title: String, subtitle: String, hint: String) {
     Column(Modifier.fillMaxWidth().padding(top = 38.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, color = theme.text, fontSize = 22.sp, letterSpacing = 2.sp)
