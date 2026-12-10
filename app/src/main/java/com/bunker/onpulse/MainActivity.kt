@@ -713,6 +713,8 @@ class MainActivity : ComponentActivity() {
         }
         subscriptionUrls = subscriptionUrls.filterNot { it == url }
         disabledSubscriptionUrls = disabledSubscriptionUrls - url
+        subscriptionUpdatedAt = subscriptionUpdatedAt - url
+        saveSubscriptionUpdatedAt()
         getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
             .putStringSet("subscription_urls", subscriptionUrls.toSet())
             .putStringSet("disabled_subscription_urls", disabledSubscriptionUrls).apply()
