@@ -17,12 +17,13 @@ import java.util.concurrent.TimeUnit
 object SubscriptionRefreshScheduler {
     private const val WORK_NAME = "onpulse_subscription_refresh"
 
-    fun configure(context: Context, hours: Int) {
+    fun configure(context: Context, hours: Int, replaceExisting: Boolean = false) {
         val manager = WorkManager.getInstance(context.applicationContext)
         if (hours <= 0) {
             manager.cancelUniqueWork(WORK_NAME)
             return
         }
+        if (replaceExisting) manager.cancelUniqueWork(WORK_NAME)
         val interval = hours.coerceIn(6, 24)
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -31,7 +32,7 @@ object SubscriptionRefreshScheduler {
         val request = PeriodicWorkRequestBuilder<SubscriptionRefreshWorker>(
             interval.toLong(), TimeUnit.HOURS
         ).setConstraints(constraints).build()
-        manager.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+        manager.enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
     }
 }
 
