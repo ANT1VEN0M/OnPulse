@@ -130,7 +130,7 @@ object ServerTester {
             // A previous native run may report stopped before Android has released
             // every loopback listener. Never reuse this batch's port range until
             // the OS confirms that all ports are actually closed.
-            waitForProbeListenersClosed(servers.indices)
+            ensureProbeListenersReleased(servers.indices)
 
             val batch = XrayEngine.buildProbeBatchConfig(servers.map { it.raw })
             val validServerCount = batch.validIndices.size
@@ -265,6 +265,37 @@ object ServerTester {
                 missing.take(8).joinToString { (20000 + it).toString() } +
                 if (missing.size > 8) " и ещё ${missing.size - 8}" else ""
         )
+    }
+
+    /**
+     * A previous scan can leave loopback listeners behind even when getXrayState
+     * already reports false. The old preflight only detected those ports and
+     * aborted without attempting native cleanup, so every later scan failed
+     * until the whole app process was restarted. Recover the shared libXray
+     * instance once before giving up; never start a new batch on dirty ports.
+     */
+    private fun ensureProbeListenersReleased(indices: IntRange) {
+        try {
+            waitForProbeListenersClosed(indices)
+            return
+        } catch (firstError: Exception) {
+            val recovery = runCatching {
+                XrayEngine.stop()
+                check(!XrayEngine.isRunning()) {
+                    "Xray всё ещё работает после повторной очистки."
+                }
+                waitForProbeListenersClosed(indices)
+            }
+            if (recovery.isSuccess) return
+            val recoveryMessage = recovery.exceptionOrNull()?.message
+                ?: "неизвестная ошибка повторной очистки"
+            throw IllegalStateException(
+                "После прошлой проверки остались занятые SOCKS-порты. " +
+                    "Автоочистка Xray не помогла: $recoveryMessage. " +
+                    "Первичная причина: ${firstError.message ?: firstError.javaClass.simpleName}",
+                recovery.exceptionOrNull() ?: firstError
+            )
+        }
     }
 
     private fun waitForProbeListenersClosed(indices: IntRange) {
