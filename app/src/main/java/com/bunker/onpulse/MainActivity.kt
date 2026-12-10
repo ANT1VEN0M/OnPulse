@@ -598,7 +598,7 @@ private fun ServersPanel(
                 }
             }
         } else {
-            items(servers.sortedBy { testResults[it.id]?.averageMs ?: Long.MAX_VALUE }, key = { it.id }) { server ->
+            items(servers.sortedWith(compareByDescending<ServerConfig> { testResults[it.id]?.passed == true }.thenBy { testResults[it.id]?.averageMs ?: Long.MAX_VALUE }), key = { it.id }) { server ->
                 Row(
                     Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
