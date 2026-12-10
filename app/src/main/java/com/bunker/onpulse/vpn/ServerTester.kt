@@ -131,8 +131,10 @@ object ServerTester {
             }
             if (batch.validIndices.isEmpty()) return results
 
-            XrayEngine.startProbeBatch(batch.config)
+            // Mark cleanup as required before invoking native start: runXray may
+            // partially start and then fail its state confirmation.
             engineStarted = true
+            XrayEngine.startProbeBatch(batch.config)
             waitForProbeListeners(batch.validIndices)
 
             val completion = ExecutorCompletionService<EndpointResult>(executor)
