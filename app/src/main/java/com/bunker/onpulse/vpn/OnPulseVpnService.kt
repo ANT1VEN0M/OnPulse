@@ -20,6 +20,8 @@ class OnPulseVpnService : VpnService() {
         const val EXTRA_CONFIG = "config_raw"
         private const val CHANNEL_ID = "onpulse_vpn"
         private const val NOTIFICATION_ID = 4101
+        private const val PREFS_NAME = "onpulse_vpn_service"
+        private const val KEY_LAST_CONFIG = "last_active_config"
     }
 
     private var tun: ParcelFileDescriptor? = null
@@ -27,24 +29,34 @@ class OnPulseVpnService : VpnService() {
     private val lock = Any()
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_STOP -> {
-                stopTunnel()
-                return START_NOT_STICKY
-            }
-            ACTION_START -> {
-                val raw = intent.getStringExtra(EXTRA_CONFIG)
-                if (raw.isNullOrBlank()) {
-                    VpnStatus.update("Не выбрана конфигурация", false)
-                    stopSelf(startId)
-                    return START_NOT_STICKY
-                }
-                createNotificationChannel()
-                startForeground(NOTIFICATION_ID, buildNotification("Запуск VPN…"))
-                Thread { startTunnel(raw) }.start()
-            }
+        if (intent?.action == ACTION_STOP) {
+            stopTunnel()
+            return START_NOT_STICKY
         }
-        return START_NOT_STICKY
+
+        // Android may recreate a START_STICKY service with a null Intent after
+        // process death. Restore only the last explicitly started profile.
+        val raw = when {
+            intent?.action == ACTION_START -> intent.getStringExtra(EXTRA_CONFIG)
+            intent == null -> getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getString(KEY_LAST_CONFIG, null)
+            else -> null
+        }
+
+        if (raw.isNullOrBlank()) {
+            VpnStatus.update("Не выбрана конфигурация", false)
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+            .putString(KEY_LAST_CONFIG, raw)
+            .apply()
+
+        createNotificationChannel()
+        startForeground(NOTIFICATION_ID, buildNotification("Запуск VPN…"))
+        Thread { startTunnel(raw) }.start()
+        return START_STICKY
     }
 
     private fun startTunnel(raw: String) {
@@ -74,9 +86,7 @@ class OnPulseVpnService : VpnService() {
                 markStage("Вызов runXray")
                 XrayEngine.start(config)
                 markStage("runXray вернулся, Xray running=true")
-                // Do not issue an HTTP request from the VPN startup path.
-                // Keep startup isolated from Android's network stack while diagnosing
-                // the native SIGABRT observed immediately after runXray.
+                // Keep startup isolated from network requests while diagnosing native crashes.
                 check(XrayEngine.isRunning()) { "Xray остановился сразу после запуска" }
 
                 engineStarted = true
@@ -90,6 +100,9 @@ class OnPulseVpnService : VpnService() {
                 runCatching { tun?.close() }
                 tun = null
                 engineStarted = false
+                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                    .remove(KEY_LAST_CONFIG)
+                    .apply()
                 VpnStatus.update("Ошибка запуска: ${error.message ?: "неизвестная ошибка"}", false)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -105,24 +118,11 @@ class OnPulseVpnService : VpnService() {
         Log.i("OnPulse-VPN", "STAGE: $stage")
     }
 
-    private fun verifyTunnelConnectivity() {
-        val connection = (URL("https://web.telegram.org/").openConnection() as HttpURLConnection)
-        try {
-            connection.requestMethod = "GET"
-            connection.connectTimeout = 8000
-            connection.readTimeout = 8000
-            connection.instanceFollowRedirects = false
-            connection.setRequestProperty("User-Agent", "OnPulse-Android/1.0")
-            val code = connection.responseCode
-            check(code in 200..399) { "VPN-туннель поднялся, но проверка трафика вернула HTTP $code" }
-            Log.i("OnPulse-VPN", "Tunnel traffic verified: HTTP $code")
-        } finally {
-            connection.disconnect()
-        }
-    }
-
     private fun stopTunnel() {
         synchronized(lock) {
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .remove(KEY_LAST_CONFIG)
+                .apply()
             runCatching { XrayEngine.stop() }
             XrayEngine.detachService(this)
             engineStarted = false
