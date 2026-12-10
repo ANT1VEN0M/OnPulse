@@ -419,7 +419,6 @@ object ServerTester {
             if (status in 200..499) EndpointResult(serverIndex, name, elapsed, null)
             else EndpointResult(serverIndex, name, null, "$name: HTTP $status")
         } catch (error: Exception) {
-            DiagnosticsLog.warn("SERVER_TESTER", "HTTP check failed: serverIndex=$serverIndex service=$name", error)
             EndpointResult(serverIndex, name, null, "$name: ${error.message ?: error.javaClass.simpleName}")
         } finally {
             runCatching { connection?.disconnect() }
