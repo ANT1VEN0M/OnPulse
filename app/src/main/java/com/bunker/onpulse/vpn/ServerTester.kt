@@ -78,6 +78,7 @@ object ServerTester {
 
         val results = mutableListOf<ServerTestResult>()
         var engineRunning = false
+        var probeStarted = false
         val executor = Executors.newFixedThreadPool(MAX_PARALLEL_REQUESTS)
         try {
             onProgress("Серверов: ${servers.size} · Сайтов на сервер: ${targets.size}")
@@ -98,8 +99,12 @@ object ServerTester {
             }
             if (batch.validIndices.isEmpty()) return sortResults(results)
 
+            // Do not turn a global Xray startup failure into hundreds of
+            // misleading "dead server" results. A failed batch says nothing
+            // about the individual subscriptions.
             XrayEngine.startProbeBatch(batch.config)
             engineRunning = true
+            probeStarted = true
             Thread.sleep(250)
 
             val completion = ExecutorCompletionService<EndpointResult>(executor)
@@ -151,6 +156,12 @@ object ServerTester {
                 }
             }
         } catch (error: Exception) {
+            if (!probeStarted) {
+                throw IllegalStateException(
+                    "Проверочный Xray не запустился. Серверы не признаны мёртвыми: ${error.message ?: error.javaClass.simpleName}",
+                    error
+                )
+            }
             val reason = error.message ?: error.javaClass.simpleName
             servers.forEach { server ->
                 if (results.none { it.server.id == server.id }) {
