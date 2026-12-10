@@ -74,7 +74,7 @@ jobs:
             --repo ANT1VEN0M/OnPulse-Releases \
             --target main \
             --title "OnPulse ${TAG}" \
-            --notes "Релиз OnPulse ${TAG}. APK подписан постоянным ключом приложения."
+            --notes-file RELEASE_NOTES_0.5.0_RU.md
 
       - name: Publish update manifest after APK is available
         env:
@@ -85,10 +85,11 @@ jobs:
           VERSION_CODE="$(sed -n 's/.*versionCode = \([0-9][0-9]*\).*/\1/p' app/build.gradle.kts | head -1)"
           VERSION_NAME="$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -1)"
           SHA256="$(cat release/sha256.txt)"
+          NOTES="$(tr '\n' ' ' < RELEASE_NOTES_0.5.0_RU.md)"
           DOWNLOAD_URL="https://github.com/ANT1VEN0M/OnPulse-Releases/releases/download/${TAG}/OnPulse.apk"
           jq -n --arg version "$VERSION_NAME" --argjson versionCode "$VERSION_CODE" \
             --arg downloadUrl "$DOWNLOAD_URL" --arg sha256 "$SHA256" \
-            --arg releaseNotes "OnPulse ${TAG}: стабильность VPN, управление подписками, маршрутизация и обновление внутри приложения." \
+            --arg releaseNotes "$NOTES" \
             '{version:$version,versionCode:$versionCode,downloadUrl:$downloadUrl,sha256:$sha256,releaseNotes:$releaseNotes}' \
             > release/version.json
           CONTENT="$(base64 -w0 release/version.json)"
