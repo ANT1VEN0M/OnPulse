@@ -227,6 +227,8 @@ private fun decodeNativeTombstone(data: ByteArray): String {
     return out.toString().ifBlank { "Tombstone получен (${data.size} байт), структура не распознана." }
 }
 
+private const val BUNKER_MIX_URL = "https://hub.mos.ru/akelladejavu/bunker/-/raw/main/BLWL_MIX.txt"
+
 class MainActivity : ComponentActivity() {
     private var permissionGranted by mutableStateOf(false)
     private var message by mutableStateOf("VPN-движок ещё не подключён")
@@ -295,7 +297,11 @@ class MainActivity : ComponentActivity() {
         selectedServerId = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
             .getString("selected_server_id", importedServers.firstOrNull()?.id)
             ?.takeIf { id -> importedServers.any { it.id == id } }
-        subscriptionUrls = getSharedPreferences("onpulse_ui", MODE_PRIVATE).getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
+        val prefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
+        val savedSubscriptionUrls = prefs.getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
+        val shouldLoadBuiltInMix = BUNKER_MIX_URL !in savedSubscriptionUrls
+        subscriptionUrls = (savedSubscriptionUrls + BUNKER_MIX_URL).distinct()
+        prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet()).apply()
         setContent {
             val runtimeMessage by VpnStatus.message.collectAsState()
             val connected by VpnStatus.connected.collectAsState()
@@ -340,6 +346,7 @@ class MainActivity : ComponentActivity() {
                 onRunServerCheck = { runServerCheck(autoConnect = false) }
             )
         }
+        if (shouldLoadBuiltInMix) window.decorView.post { refreshSubscriptions() }
     }
 
     /**
@@ -506,7 +513,7 @@ class MainActivity : ComponentActivity() {
                         readSubscriptionBody(connection)
                     } finally { connection.disconnect() }
                     val sourceName = importedServers.firstOrNull { it.subscriptionId == url }?.subscriptionName
-                        ?: runCatching { URL(url).host }.getOrDefault("Подписка")
+                        ?: if (url == BUNKER_MIX_URL) "🔀 Бункер MIX" else runCatching { URL(url).host }.getOrDefault("Подписка")
                     val refreshed = ServerConfigParser.parse(body)
                     if (refreshed.isNotEmpty()) {
                         refreshedByUrl[url] = refreshed.map { it.copy(subscriptionId = url, subscriptionName = sourceName) }
@@ -949,7 +956,7 @@ private fun ServersPanel(
     isLoadingSubscription: Boolean,
     importMessage: String?,
     onImport: () -> Unit,
-    onAddSubscription: (String) -> Unit,
+    onAddSubscription: (String, String) -> Unit,
     onRefreshSubscriptions: () -> Unit,
     onDeleteUnavailable: () -> Unit,
     onRunServerCheck: () -> Unit,
@@ -958,7 +965,21 @@ private fun ServersPanel(
 ) {
     var subscriptionUrl by remember { mutableStateOf("") }
     var subscriptionName by remember { mutableStateOf("") }
-    val groupedServers = servers.groupBy { it.subscriptionId ?: "__local__" }.toSortedMap()
+    var serverSearch by remember { mutableStateOf("") }
+    var serverFilter by remember { mutableStateOf("Все") }
+    val visibleServers = servers.filter { server ->
+        val query = serverSearch.trim()
+        val matchesSearch = query.isBlank() || listOf(server.name, server.address, server.protocol, server.subscriptionName.orEmpty()).any { it.contains(query, ignoreCase = true) }
+        val result = testResults[server.id]
+        val matchesFilter = when (serverFilter) {
+            "Живые" -> result?.passed == true
+            "Проблемные" -> result != null && !result.passed
+            "Не проверены" -> result == null
+            else -> true
+        }
+        matchesSearch && matchesFilter
+    }
+    val groupedServers = visibleServers.groupBy { it.subscriptionId ?: "__local__" }.toSortedMap()
     var expandedGroups by remember(groupedServers.keys.toList()) { mutableStateOf(groupedServers.keys.toSet()) }
     LazyColumn(
         modifier = modifier,
@@ -970,6 +991,27 @@ private fun ServersPanel(
         }
         item(key = "servers_count") {
             Text("СОХРАНЕНО: ${servers.size} · ЖИВЫХ: ${testResults.values.count { it.passed }}", color = theme.muted, fontSize = 11.sp, letterSpacing = 1.2.sp)
+        }
+        item(key = "server_search") {
+            OutlinedTextField(
+                value = serverSearch,
+                onValueChange = { serverSearch = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Поиск сервера") },
+                placeholder = { Text("Название, страна, адрес, протокол") }
+            )
+        }
+        item(key = "server_filters") {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf("Все", "Живые", "Проблемные", "Не проверены").forEach { filter ->
+                    FilterChip(
+                        selected = serverFilter == filter,
+                        onClick = { serverFilter = filter },
+                        label = { Text(filter, fontSize = 10.sp) }
+                    )
+                }
+            }
         }
         item(key = "server_check") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1063,6 +1105,10 @@ private fun ServersPanel(
                         Text("ИМПОРТ КОНФИГУРАЦИЙ", color = Color.White)
                     }
                 }
+            }
+        } else if (visibleServers.isEmpty()) {
+            item(key = "servers_no_matches") {
+                Text("По этому фильтру серверов нет. Измени поиск или выбери «Все». ", color = theme.muted, fontSize = 12.sp)
             }
         } else {
             groupedServers.forEach { (groupId, groupServers) ->
