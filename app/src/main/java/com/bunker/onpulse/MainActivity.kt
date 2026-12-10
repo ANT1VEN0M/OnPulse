@@ -953,6 +953,8 @@ private fun ServersPanel(
     modifier: Modifier = Modifier
 ) {
     var subscriptionUrl by remember { mutableStateOf("") }
+    val groupedServers = servers.groupBy { it.subscriptionId ?: "__local__" }.toSortedMap()
+    var expandedGroups by remember(groupedServers.keys.toList()) { mutableStateOf(groupedServers.keys.toSet()) }
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(top = 30.dp, bottom = 20.dp),
@@ -1048,39 +1050,64 @@ private fun ServersPanel(
                 }
             }
         } else {
-            items(servers.sortedWith(compareByDescending<ServerConfig> { testResults[it.id]?.passed == true }.thenBy { testResults[it.id]?.averageMs ?: Long.MAX_VALUE }), key = { it.id }) { server ->
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { onServerSelected(server.id) }
-                        .background(theme.surface.copy(alpha = 0.96f))
-                        .border(if (server.id == selectedServerId) 1.5.dp else 1.dp, if (server.id == selectedServerId) theme.accent else theme.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    DepthIcon("server", theme.accent, Modifier.size(42.dp))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(server.name + if (server.id == selectedServerId) "  ✓" else "", color = theme.text, fontSize = 14.sp, maxLines = 1)
-                        Spacer(Modifier.height(4.dp))
-                        Text("${server.protocol}  •  ${server.address}:${server.port}", color = theme.muted, fontSize = 11.sp, maxLines = 1)
-                        val result = testResults[server.id]
-                        if (result != null) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                if (result.averageMs == Long.MAX_VALUE) "НЕДОСТУПЕН" else "${result.averageMs} мс",
-                                color = if (result.passed) Color(0xFF3FA879) else theme.accent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                listOf("TG" to "Telegram", "YT" to "YouTube", "GPT" to "ChatGPT", "GEM" to "Gemini")
-                                    .joinToString("  ") { (short, full) -> "$short ${if (result.serviceResults[full] == true) "✓" else "×"}" },
-                                color = theme.muted,
-                                fontSize = 10.sp
-                            )
-                        } else {
-                            Text("ЕЩЁ НЕ ПРОВЕРЕН", color = theme.muted, fontSize = 9.sp)
+            groupedServers.forEach { (groupId, groupServers) ->
+                item(key = "subscription_group_$groupId") {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                expandedGroups = if (groupId in expandedGroups) expandedGroups - groupId else expandedGroups + groupId
+                            }
+                            .background(theme.surface.copy(alpha = 0.98f))
+                            .border(1.dp, theme.muted.copy(alpha = 0.24f), RoundedCornerShape(16.dp))
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DepthIcon(if (groupId == "__local__") "server" else "globe", theme.accent, Modifier.size(38.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(groupServers.firstOrNull()?.subscriptionName ?: "Локальные конфигурации", color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${groupServers.size} серверов · ${groupServers.count { testResults[it.id]?.passed == true }} активных", color = theme.muted, fontSize = 10.sp)
+                        }
+                        Text(if (groupId in expandedGroups) "⌃" else "⌄", color = theme.accent, fontSize = 20.sp)
+                    }
+                }
+                if (groupId in expandedGroups) {
+                    items(groupServers.sortedWith(compareByDescending<ServerConfig> { testResults[it.id]?.passed == true }.thenBy { testResults[it.id]?.averageMs ?: Long.MAX_VALUE }), key = { "server_${it.id}" }) { server ->
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { onServerSelected(server.id) }
+                                .background(theme.surface.copy(alpha = 0.96f))
+                                .border(if (server.id == selectedServerId) 1.5.dp else 1.dp, if (server.id == selectedServerId) theme.accent else theme.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DepthIcon("server", theme.accent, Modifier.size(42.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(server.name + if (server.id == selectedServerId) "  ✓" else "", color = theme.text, fontSize = 14.sp, maxLines = 1)
+                                Spacer(Modifier.height(4.dp))
+                                Text("${server.protocol}  •  ${server.address}:${server.port}", color = theme.muted, fontSize = 11.sp, maxLines = 1)
+                                val result = testResults[server.id]
+                                if (result != null) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(
+                                        if (result.averageMs == Long.MAX_VALUE) "НЕДОСТУПЕН" else "${result.averageMs} мс",
+                                        color = if (result.passed) Color(0xFF3FA879) else theme.accent,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        listOf("TG" to "Telegram", "YT" to "YouTube", "GPT" to "ChatGPT", "GEM" to "Gemini")
+                                            .joinToString("  ") { (short, full) -> "$short ${if (result.serviceResults[full] == true) "✓" else "×"}" },
+                                        color = theme.muted,
+                                        fontSize = 10.sp
+                                    )
+                                } else {
+                                    Text("ЕЩЁ НЕ ПРОВЕРЕН", color = theme.muted, fontSize = 9.sp)
+                                }
+                            }
                         }
                     }
                 }
