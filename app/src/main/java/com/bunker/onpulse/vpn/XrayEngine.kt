@@ -42,7 +42,9 @@ internal object XrayEngine {
     @Volatile private var socketController: Any? = null
 
     private fun invoke(method: String, payload: JSONObject = JSONObject()): JSONObject {
-        DiagnosticsLog.info("XRAY_API", "invoke $method")
+        if (method != "getXrayState" && method != "convertShareLinksToXrayJson") {
+            DiagnosticsLog.info("XRAY_API", "invoke $method")
+        }
         val request = JSONObject()
             .put("apiVersion", API_VERSION)
             .put("method", method)
