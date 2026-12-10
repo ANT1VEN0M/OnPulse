@@ -86,6 +86,7 @@ class OnPulseVpnService : VpnService() {
             } catch (error: Throwable) {
                 Log.e("OnPulse-VPN", "Tunnel start failed", error)
                 runCatching { XrayEngine.stop() }
+                XrayEngine.detachService(this)
                 runCatching { tun?.close() }
                 tun = null
                 engineStarted = false
@@ -123,6 +124,7 @@ class OnPulseVpnService : VpnService() {
     private fun stopTunnel() {
         synchronized(lock) {
             runCatching { XrayEngine.stop() }
+            XrayEngine.detachService(this)
             engineStarted = false
             runCatching { tun?.close() }
             tun = null
