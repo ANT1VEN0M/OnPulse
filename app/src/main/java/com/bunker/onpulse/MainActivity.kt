@@ -814,6 +814,10 @@ class MainActivity : ComponentActivity() {
     private fun runAutoSelection() = runServerCheck(autoConnect = true)
 
     private fun runServerCheck(autoConnect: Boolean) {
+        if (VpnStatus.engineBusy.value) {
+            VpnStatus.update("Xray ещё запускается или не подтвердил остановку. Проверка заблокирована, чтобы не пометить все серверы мёртвыми.", false)
+            return
+        }
         // ServerTester starts and stops its own libXray batch instance.
         // Never run it over the live VPN engine: that would terminate the user's tunnel.
         if (VpnStatus.connected.value) {
@@ -836,7 +840,8 @@ class MainActivity : ComponentActivity() {
         Thread {
             try {
                 VpnStatus.update("Проверка серверов: 0/${candidates.size}", false)
-                runOnUiThread { testResults = emptyMap() }
+                // Keep the last known-good results until the new batch has
+                // completed successfully. Infrastructure failures must not erase them.
                 val passed = ServerTester.testAll(
                     candidates,
                     targets = selectedTargets,
