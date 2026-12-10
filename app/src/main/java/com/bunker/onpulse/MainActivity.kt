@@ -834,8 +834,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun removeServer(serverId: String) {
-        if (VpnStatus.connected.value && selectedServerId == serverId) {
-            importMessage = "Сначала отключи VPN, чтобы удалить активный сервер."
+        if (VpnStatus.connected.value) {
+            importMessage = "Отключи VPN перед удалением сервера."
             return
         }
         saveServers(importedServers.filterNot { it.id == serverId })
