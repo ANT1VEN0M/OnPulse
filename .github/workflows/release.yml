@@ -45,6 +45,16 @@ jobs:
             echo "ONPULSE_KEY_PASSWORD=$STORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
+      - name: Download official libXray Android artifact
+        run: |
+          set -euo pipefail
+          mkdir -p app/libs
+          curl -fL --retry 3 --retry-delay 2 https://github.com/XTLS/libXray/releases/download/v26.11.9/libxray-android.zip -o /tmp/libxray-android.zip
+          unzip -q /tmp/libxray-android.zip -d /tmp/libxray-android
+          AAR="$(find /tmp/libxray-android -type f -name '*.aar' -print -quit)"
+          test -n "$AAR"
+          cp "$AAR" app/libs/libXray.aar
+
       - name: Build signed release APK
         run: |
           set -euo pipefail
