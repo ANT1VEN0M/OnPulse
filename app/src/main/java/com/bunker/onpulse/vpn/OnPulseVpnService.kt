@@ -9,8 +9,9 @@ import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
-import java.net.HttpURLConnection
-import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 import androidx.core.app.NotificationCompat
 
 class OnPulseVpnService : VpnService() {
@@ -22,11 +23,17 @@ class OnPulseVpnService : VpnService() {
         private const val NOTIFICATION_ID = 4101
         private const val PREFS_NAME = "onpulse_vpn_service"
         private const val KEY_LAST_CONFIG = "last_active_config"
+        private const val HEALTH_CHECK_INTERVAL_SECONDS = 15L
+        private const val HEALTH_FAILURE_THRESHOLD = 2
     }
 
     private var tun: ParcelFileDescriptor? = null
     private var engineStarted = false
     private val lock = Any()
+    private val healthExecutor = Executors.newSingleThreadScheduledExecutor()
+    private var healthTask: ScheduledFuture<*>? = null
+    private var consecutiveEngineMisses = 0
+    private var healthProblemReported = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
@@ -86,15 +93,18 @@ class OnPulseVpnService : VpnService() {
                 markStage("Вызов runXray")
                 XrayEngine.start(config)
                 markStage("runXray вернулся, Xray running=true")
-                // Keep startup isolated from network requests while diagnosing native crashes.
                 check(XrayEngine.isRunning()) { "Xray остановился сразу после запуска" }
 
                 engineStarted = true
+                consecutiveEngineMisses = 0
+                healthProblemReported = false
+                startHealthMonitorLocked()
                 markStage("Сервис отметил подключение")
                 VpnStatus.update("Защищённое соединение активно", true)
                 updateNotification("OnPulse подключён")
             } catch (error: Throwable) {
                 Log.e("OnPulse-VPN", "Tunnel start failed", error)
+                stopHealthMonitorLocked()
                 runCatching { XrayEngine.stop() }
                 XrayEngine.detachService(this)
                 runCatching { tun?.close() }
@@ -110,6 +120,56 @@ class OnPulseVpnService : VpnService() {
         }
     }
 
+    /**
+     * Checks only the native Xray process state. It deliberately does not send
+     * test traffic or restart the engine: probes can loop through the VPN and
+     * repeated native restarts have caused instability on some devices.
+     */
+    private fun startHealthMonitorLocked() {
+        stopHealthMonitorLocked()
+        healthTask = healthExecutor.scheduleWithFixedDelay(
+            { checkEngineHealth() },
+            HEALTH_CHECK_INTERVAL_SECONDS,
+            HEALTH_CHECK_INTERVAL_SECONDS,
+            TimeUnit.SECONDS
+        )
+    }
+
+    private fun stopHealthMonitorLocked() {
+        healthTask?.cancel(false)
+        healthTask = null
+        consecutiveEngineMisses = 0
+        healthProblemReported = false
+    }
+
+    private fun checkEngineHealth() {
+        synchronized(lock) {
+            if (!engineStarted) return
+            val running = runCatching { XrayEngine.isRunning() }
+                .onFailure { Log.w("OnPulse-VPN", "Xray health check failed", it) }
+                .getOrDefault(false)
+
+            if (running) {
+                consecutiveEngineMisses = 0
+                if (healthProblemReported) {
+                    healthProblemReported = false
+                    VpnStatus.update("Защищённое соединение восстановлено", true)
+                    updateNotification("OnPulse подключён")
+                    Log.i("OnPulse-VPN", "Xray health recovered")
+                }
+                return
+            }
+
+            consecutiveEngineMisses++
+            Log.w("OnPulse-VPN", "Xray health miss $consecutiveEngineMisses/$HEALTH_FAILURE_THRESHOLD")
+            if (consecutiveEngineMisses >= HEALTH_FAILURE_THRESHOLD && !healthProblemReported) {
+                healthProblemReported = true
+                VpnStatus.update("VPN запущен, но Xray не отвечает", false)
+                updateNotification("Проблема с VPN-соединением")
+            }
+        }
+    }
+
     private fun markStage(stage: String) {
         getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE).edit()
             .putString("last_stage", stage)
@@ -120,6 +180,7 @@ class OnPulseVpnService : VpnService() {
 
     private fun stopTunnel() {
         synchronized(lock) {
+            stopHealthMonitorLocked()
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
                 .remove(KEY_LAST_CONFIG)
                 .apply()
@@ -141,6 +202,8 @@ class OnPulseVpnService : VpnService() {
 
     override fun onDestroy() {
         if (engineStarted || tun != null) stopTunnel()
+        synchronized(lock) { stopHealthMonitorLocked() }
+        healthExecutor.shutdownNow()
         super.onDestroy()
     }
 
