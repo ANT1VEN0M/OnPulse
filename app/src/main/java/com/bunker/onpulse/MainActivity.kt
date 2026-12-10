@@ -74,6 +74,9 @@ class MainActivity : ComponentActivity() {
     private var testResults by mutableStateOf<Map<String, ServerTestResult>>(emptyMap())
     private var subscriptionUrls by mutableStateOf<List<String>>(emptyList())
     private var isLoadingSubscription by mutableStateOf(false)
+    private var speedTestRunning by mutableStateOf(false)
+    private var speedTestStatus by mutableStateOf("Тест скорости доступен после подключения")
+    private var speedTestResult by mutableStateOf<SpeedTestResult?>(null)
     private val configPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             runCatching {
@@ -138,12 +141,16 @@ class MainActivity : ComponentActivity() {
                 testResults = testResults,
                 subscriptionCount = subscriptionUrls.size,
                 isLoadingSubscription = isLoadingSubscription,
+                speedTestRunning = speedTestRunning,
+                speedTestStatus = speedTestStatus,
+                speedTestResult = speedTestResult,
                 onServerSelected = { selectedServerId = it },
                 importMessage = importMessage,
                 onImport = ::pickConfigFile,
                 onAddSubscription = ::addSubscription,
                 onRefreshSubscriptions = ::refreshSubscriptions,
                 onDeleteUnavailable = ::deleteUnavailable,
+                onRunSpeedTest = ::runSpeedTest,
                 onVpnAction = { if (connected) stopVpn() else requestVpnPermission() }
             )
         }
@@ -229,6 +236,29 @@ class MainActivity : ComponentActivity() {
                 importMessage = "Обновление завершено: новых серверов ${importedServers.size - before}." +
                     if (errors.isNotEmpty()) " Ошибки: ${errors.joinToString()}" else ""
                 isLoadingSubscription = false
+            }
+        }.start()
+    }
+
+    private fun runSpeedTest() {
+        if (!VpnStatus.connected.value || speedTestRunning) return
+        speedTestRunning = true
+        speedTestResult = null
+        speedTestStatus = "Подготовка теста…"
+        Thread {
+            runCatching {
+                SpeedTester.run { status -> runOnUiThread { speedTestStatus = status } }
+            }.onSuccess { result ->
+                runOnUiThread {
+                    speedTestResult = result
+                    speedTestStatus = "Тест завершён"
+                    speedTestRunning = false
+                }
+            }.onFailure { error ->
+                runOnUiThread {
+                    speedTestStatus = "Ошибка теста: ${error.message ?: error.javaClass.simpleName}"
+                    speedTestRunning = false
+                }
             }
         }.start()
     }
@@ -322,11 +352,15 @@ private fun OnPulseApp(
     testResults: Map<String, ServerTestResult>,
     subscriptionCount: Int,
     isLoadingSubscription: Boolean,
+    speedTestRunning: Boolean,
+    speedTestStatus: String,
+    speedTestResult: SpeedTestResult?,
     importMessage: String?,
     onImport: () -> Unit,
     onAddSubscription: (String) -> Unit,
     onRefreshSubscriptions: () -> Unit,
     onDeleteUnavailable: () -> Unit,
+    onRunSpeedTest: () -> Unit,
     onVpnAction: () -> Unit
 ) {
     MaterialTheme(colorScheme = darkColorScheme(
@@ -388,7 +422,7 @@ private fun OnPulseApp(
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             when (selectedTab) {
                                 0 -> HomeContent(theme, permissionGranted, connected, message, testResults[selectedServerId], onVpnAction)
-                                2 -> SimplePanel(theme, "СТАТИСТИКА", "Здесь появятся скорость, трафик и время соединения.", "Статистика появится после подключения")
+                                2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
                                 else -> ThemePanel(theme, selectedTheme, onThemeSelected)
                             }
                             Spacer(Modifier.height(20.dp))
