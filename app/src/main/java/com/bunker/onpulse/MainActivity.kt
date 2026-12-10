@@ -1099,7 +1099,7 @@ private fun OnPulseApp(
                         } else {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 when (tab) {
-                                    0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], serviceTargets, crashReportAvailable, onCopyCrashReport, onVpnAction)
+                                    0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], serviceTargets, splitTunnelMode, splitTunnelPackages, crashReportAvailable, onCopyCrashReport, onVpnAction)
                                     2 -> RoutingPanel(theme, splitTunnelMode, splitTunnelPackages, installedLauncherApps, onSplitTunnelChange, probeUrl, onProbeUrlChange)
                                     3 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
                                     else -> {
@@ -1149,7 +1149,7 @@ private fun OnPulseApp(
 }
 
 @Composable
-private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, autoMode: Boolean, trafficDownload: String, trafficUpload: String, onAutoModeChange: (Boolean) -> Unit, selectedServer: ServerConfig?, testResult: ServerTestResult?, serviceTargets: List<ServiceCheckTarget>, crashReportAvailable: Boolean, onCopyCrashReport: () -> Unit, onVpnAction: () -> Unit) {
+private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, autoMode: Boolean, trafficDownload: String, trafficUpload: String, onAutoModeChange: (Boolean) -> Unit, selectedServer: ServerConfig?, testResult: ServerTestResult?, serviceTargets: List<ServiceCheckTarget>, splitTunnelMode: String, splitTunnelPackages: Set<String>, crashReportAvailable: Boolean, onCopyCrashReport: () -> Unit, onVpnAction: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(8.dp))
         Column(
@@ -1262,6 +1262,30 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
                 lineHeight = 17.sp,
                 modifier = Modifier.weight(1f)
             )
+        }
+        if (connected) {
+            Spacer(Modifier.height(10.dp))
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF123A29).copy(alpha = 0.72f))
+                    .border(1.dp, Color(0xFF35D07F).copy(alpha = 0.48f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFF35D07F)))
+                    Spacer(Modifier.width(8.dp))
+                    Text("ЗАЩИЩЁННЫЙ ТУННЕЛЬ ПОДНЯТ", color = Color(0xFF72E5A5), fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
+                }
+                Spacer(Modifier.height(7.dp))
+                Text(selectedServer?.name ?: "Активный сервер", color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                Spacer(Modifier.height(3.dp))
+                val routingDescription = when (splitTunnelMode) {
+                    "selected" -> "Маршрут: только ${splitTunnelPackages.size} выбранных приложений"
+                    "excluded" -> "Маршрут: все приложения, кроме ${splitTunnelPackages.size} исключённых"
+                    else -> "Маршрут: все приложения через VPN"
+                }
+                Text("Xray · Android VPN · $routingDescription", color = Color(0xFFB5D9C5), fontSize = 10.sp, lineHeight = 14.sp)
+            }
         }
         if (crashReportAvailable) {
             Spacer(Modifier.height(10.dp))
