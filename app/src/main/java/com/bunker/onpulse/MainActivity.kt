@@ -751,8 +751,12 @@ class MainActivity : ComponentActivity() {
                 val content = fetchSubscriptionBody(url)
                 val sourceName = subscriptionNameOverrides[url]
                     ?: rawName.trim().ifBlank { runCatching { URL(url).host }.getOrDefault("Подписка") }
+                val savedNames = runCatching {
+                    val json = org.json.JSONObject(getSharedPreferences("onpulse_ui", MODE_PRIVATE).getString("server_name_overrides", "{}") ?: "{}")
+                    json.keys().asSequence().associateWith { json.optString(it) }
+                }.getOrDefault(emptyMap())
                 val parsed = ServerConfigParser.parse(content).map {
-                    it.copy(subscriptionId = url, subscriptionName = sourceName)
+                    it.copy(subscriptionId = url, subscriptionName = sourceName, name = savedNames[it.id] ?: it.name)
                 }
                 runOnUiThread {
                     if (parsed.isEmpty()) {
@@ -845,9 +849,15 @@ class MainActivity : ComponentActivity() {
                     val sourceName = subscriptionNameOverrides[url]
                         ?: importedServers.firstOrNull { it.subscriptionId == url }?.subscriptionName
                         ?: if (url == BUNKER_MIX_URL) "🔀 Бункер MIX" else runCatching { URL(url).host }.getOrDefault("Подписка")
+                    val savedNames = runCatching {
+                        val json = org.json.JSONObject(getSharedPreferences("onpulse_ui", MODE_PRIVATE).getString("server_name_overrides", "{}") ?: "{}")
+                        json.keys().asSequence().associateWith { json.optString(it) }
+                    }.getOrDefault(emptyMap())
                     val refreshed = ServerConfigParser.parse(body)
                     if (refreshed.isNotEmpty()) {
-                        refreshedByUrl[url] = refreshed.map { it.copy(subscriptionId = url, subscriptionName = sourceName) }
+                        refreshedByUrl[url] = refreshed.map {
+                            it.copy(subscriptionId = url, subscriptionName = sourceName, name = savedNames[it.id] ?: it.name)
+                        }
                     } else {
                         errors += "${runCatching { URL(url).host }.getOrDefault(url)}: пустая подписка, старые серверы сохранены"
                     }
@@ -896,6 +906,14 @@ class MainActivity : ComponentActivity() {
     private fun renameServer(serverId: String, newName: String) {
         val normalized = newName.trim().take(80)
         if (normalized.isBlank()) return
+        val prefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
+        val overrides = runCatching {
+            val json = org.json.JSONObject(prefs.getString("server_name_overrides", "{}") ?: "{}")
+            json.keys().asSequence().associateWith { json.optString(it) }.toMutableMap()
+        }.getOrDefault(mutableMapOf())
+        overrides[serverId] = normalized
+        val json = org.json.JSONObject().apply { overrides.forEach { (id, name) -> put(id, name) } }
+        prefs.edit().putString("server_name_overrides", json.toString()).apply()
         saveServers(importedServers.map { server ->
             if (server.id == serverId) server.copy(name = normalized) else server
         })
