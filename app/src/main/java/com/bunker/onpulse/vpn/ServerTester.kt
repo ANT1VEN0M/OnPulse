@@ -66,7 +66,7 @@ private data class EndpointResult(
 )
 
 object ServerTester {
-    private const val MAX_PARALLEL_REQUESTS = 32
+    private const val MAX_PARALLEL_REQUESTS = 12
 
     fun testAll(
         servers: List<ServerConfig>,
