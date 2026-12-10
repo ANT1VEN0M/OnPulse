@@ -507,6 +507,7 @@ class MainActivity : ComponentActivity() {
                 onToggleSubscription = ::toggleSubscription,
                 onRemoveSubscription = ::removeSubscription,
                 onDeleteUnavailable = ::deleteUnavailable,
+                onRemoveServer = ::removeServer,
                 onRunSpeedTest = ::runSpeedTest,
                 autoMode = autoMode,
                 trafficDownload = trafficRxText,
@@ -832,6 +833,20 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    private fun removeServer(serverId: String) {
+        if (VpnStatus.connected.value) {
+            importMessage = "Отключи VPN перед удалением сервера."
+            return
+        }
+        saveServers(importedServers.filterNot { it.id == serverId })
+        testResults = testResults - serverId
+        if (selectedServerId == serverId) {
+            selectedServerId = null
+            getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().remove("selected_server_id").apply()
+        }
+        importMessage = "Сервер удалён."
+    }
+
     private fun deleteUnavailable() {
         val ids = testResults.values.filter { !it.passed }.map { it.server.id }.toSet()
         if (ids.isEmpty()) return
@@ -1054,6 +1069,7 @@ private fun OnPulseApp(
     onToggleSubscription: (String) -> Unit,
     onRemoveSubscription: (String) -> Unit,
     onDeleteUnavailable: () -> Unit,
+    onRemoveServer: (String) -> Unit,
     onRunSpeedTest: () -> Unit,
     onRunServerCheck: () -> Unit,
     onConnectSelected: () -> Unit,
@@ -1183,7 +1199,7 @@ private fun OnPulseApp(
                         label = "onpulse-screen-transition"
                     ) { tab ->
                         if (tab == 1) {
-                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, subscriptionUrls, subscriptionUpdatedAt, disabledSubscriptionUrls, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onRefreshSubscription, onToggleSubscription, onRemoveSubscription, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
+                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, subscriptionUrls, subscriptionUpdatedAt, disabledSubscriptionUrls, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onRefreshSubscription, onToggleSubscription, onRemoveSubscription, onDeleteUnavailable, onRemoveServer, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
                         } else {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 when (tab) {
@@ -1519,6 +1535,7 @@ private fun ServersPanel(
     onToggleSubscription: (String) -> Unit,
     onRemoveSubscription: (String) -> Unit,
     onDeleteUnavailable: () -> Unit,
+    onRemoveServer: (String) -> Unit,
     onRunServerCheck: () -> Unit,
     onConnectSelected: () -> Unit,
     modifier: Modifier = Modifier
@@ -1527,6 +1544,7 @@ private fun ServersPanel(
     var subscriptionUrl by remember { mutableStateOf("") }
     var subscriptionName by remember { mutableStateOf("") }
     var pendingSubscriptionRemoval by remember { mutableStateOf<String?>(null) }
+    var pendingServerRemoval by remember { mutableStateOf<ServerConfig?>(null) }
     var subscriptionsExpanded by remember { mutableStateOf(false) }
     var serverSearch by remember { mutableStateOf("") }
     var serverFilter by remember { mutableStateOf("Все") }
@@ -1547,6 +1565,26 @@ private fun ServersPanel(
     val groupedServers = visibleServers.groupBy { it.subscriptionId ?: "__local__" }
         .toSortedMap(compareBy<String> { when (it) { BUNKER_MIX_URL -> 0; "__local__" -> 2; else -> 1 } }.thenBy { it })
     var expandedGroups by remember(groupedServers.keys.toList()) { mutableStateOf(groupedServers.keys.toSet()) }
+    pendingServerRemoval?.let { server ->
+        AlertDialog(
+            onDismissRequest = { pendingServerRemoval = null },
+            title = { Text(localizedText("Удалить сервер?")) },
+            text = { Text("${server.name} · ${server.address}:${server.port}") },
+            confirmButton = {
+                TextButton(onClick = { onRemoveServer(server.id); pendingServerRemoval = null }) {
+                    Text(localizedText("УДАЛИТЬ"), color = theme.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingServerRemoval = null }) {
+                    Text(localizedText("ОТМЕНА"), color = theme.muted)
+                }
+            },
+            containerColor = theme.surface,
+            titleContentColor = theme.text,
+            textContentColor = theme.muted
+        )
+    }
     pendingSubscriptionRemoval?.let { url ->
         val displayName = servers.firstOrNull { it.subscriptionId == url }?.subscriptionName
             ?: if (url == BUNKER_MIX_URL) "Бункер MIX" else runCatching { URL(url).host }.getOrDefault("Подписка")
@@ -1810,6 +1848,13 @@ private fun ServersPanel(
                                 } else {
                                     Text(localizedText("ЕЩЁ НЕ ПРОВЕРЕН"), color = theme.muted, fontSize = 9.sp)
                                 }
+                            }
+                            TextButton(
+                                onClick = { pendingServerRemoval = server },
+                                contentPadding = PaddingValues(horizontal = 5.dp),
+                                modifier = Modifier.widthIn(min = 30.dp)
+                            ) {
+                                Text("×", color = theme.muted, fontSize = 18.sp)
                             }
                         }
                     }
