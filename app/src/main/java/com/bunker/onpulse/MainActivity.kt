@@ -743,7 +743,11 @@ class MainActivity : ComponentActivity() {
                 custom = parts[1] == "1"
             )
         }
-        return parsed.ifEmpty { ServiceCheckTarget.defaults }
+        if (parsed.isEmpty()) return ServiceCheckTarget.defaults
+        // Add newly introduced built-in checks after app updates without resetting
+        // the user's existing on/off choices or custom entries.
+        val known = parsed.map { it.name.lowercase() }.toSet()
+        return parsed + ServiceCheckTarget.defaults.filter { it.name.lowercase() !in known }
     }
 
     private fun saveServiceTargets(prefs: android.content.SharedPreferences, targets: List<ServiceCheckTarget>) {
@@ -1413,7 +1417,7 @@ private fun ServiceChecksPanel(
                     name.isBlank() || name.length > 32 -> error = "Укажи название до 32 символов."
                     parsed == null || parsed.protocol != "https" || parsed.host.isBlank() -> error = "Нужна корректная HTTPS-ссылка."
                     targets.any { it.name.equals(name, true) || it.url.equals(url, true) } -> error = "Такой сервис уже добавлен."
-                    targets.size >= 30 -> error = "Можно добавить не более 30 сервисов."
+                    targets.count { it.custom } >= 30 -> error = "Можно добавить не более 30 собственных сервисов."
                     else -> {
                         onTargetsChange(targets + ServiceCheckTarget(name, url, enabled = true, custom = true))
                         customName = ""
