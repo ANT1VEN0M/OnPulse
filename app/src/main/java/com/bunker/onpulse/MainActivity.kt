@@ -3,6 +3,8 @@ package com.bunker.onpulse
 import android.app.Activity
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.net.VpnService
 import android.net.Uri
 import android.content.Intent
@@ -80,6 +82,7 @@ class MainActivity : ComponentActivity() {
     private var speedTestRunning by mutableStateOf(false)
     private var speedTestStatus by mutableStateOf("Тест скорости доступен после подключения")
     private var speedTestResult by mutableStateOf<SpeedTestResult?>(null)
+    private var crashReportAvailable by mutableStateOf(false)
     private val configPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             runCatching {
@@ -118,6 +121,7 @@ class MainActivity : ComponentActivity() {
         }
         permissionGranted = VpnService.prepare(this) == null
         readPreviousProcessExit()?.let { VpnStatus.update(it, false) }
+        crashReportAvailable = getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE).contains("last_crash_report")
         importedServers = ServerConfigStore.load(getSharedPreferences("onpulse_ui", MODE_PRIVATE))
         selectedServerId = importedServers.firstOrNull()?.id
         subscriptionUrls = getSharedPreferences("onpulse_ui", MODE_PRIVATE).getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
@@ -148,6 +152,8 @@ class MainActivity : ComponentActivity() {
                 speedTestRunning = speedTestRunning,
                 speedTestStatus = speedTestStatus,
                 speedTestResult = speedTestResult,
+                crashReportAvailable = crashReportAvailable,
+                onCopyCrashReport = ::copyCrashReport,
                 onServerSelected = { selectedServerId = it },
                 importMessage = importMessage,
                 onImport = ::pickConfigFile,
@@ -165,6 +171,14 @@ class MainActivity : ComponentActivity() {
      * the whole app process, so this is the reliable in-app way to collect the
      * tombstone/trace on the next launch without asking the user for logcat.
      */
+    private fun copyCrashReport() {
+        val prefs = getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE)
+        val report = prefs.getString("last_crash_report", "Диагностика не найдена").orEmpty()
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText("OnPulse crash report", report))
+        VpnStatus.update("Диагностика сбоя скопирована. Вставь её сюда.", false)
+    }
+
     private fun readPreviousProcessExit(): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val prefs = getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE)
@@ -186,6 +200,7 @@ class MainActivity : ComponentActivity() {
             ApplicationExitInfo.REASON_SIGNALED -> "PROCESS SIGNAL"
             else -> "EXIT CODE ${exit.reason}"
         }
+        val lastStage = prefs.getString("last_stage", "этап не записан").orEmpty()
         val trace = runCatching {
             exit.traceInputStream?.use { input ->
                 val buffer = ByteArray(16 * 1024)
@@ -199,6 +214,7 @@ class MainActivity : ComponentActivity() {
             append("Status: ").append(exit.status).append('\n')
             append("Timestamp: ").append(exit.timestamp).append('\n')
             append("Description: ").append(exit.description ?: "—").append('\n')
+            append("Last VPN stage: ").append(lastStage).append('\n')
             if (trace.isNotBlank()) {
                 append("Trace:\n")
                 append(trace)
@@ -206,7 +222,7 @@ class MainActivity : ComponentActivity() {
         }
         prefs.edit().putString("last_crash_report", report).apply()
         val traceHint = trace.lineSequence().firstOrNull { it.contains("SIG", true) || it.contains("Fatal", true) || it.contains("panic", true) }.orEmpty()
-        return "Android зафиксировал прошлый сбой: $reason. ${exit.description ?: ""} $traceHint Диагностика сохранена."
+        return "Android зафиксировал прошлый сбой: $reason. Последний этап VPN: $lastStage. ${exit.description ?: ""} $traceHint Нажми «Скопировать диагностику» и отправь отчёт."
     }
 
     private fun pickConfigFile() { configPicker.launch(arrayOf("text/*", "application/octet-stream", "application/json")) }
@@ -408,12 +424,14 @@ private fun OnPulseApp(
     speedTestRunning: Boolean,
     speedTestStatus: String,
     speedTestResult: SpeedTestResult?,
+    crashReportAvailable: Boolean,
     importMessage: String?,
     onImport: () -> Unit,
     onAddSubscription: (String) -> Unit,
     onRefreshSubscriptions: () -> Unit,
     onDeleteUnavailable: () -> Unit,
     onRunSpeedTest: () -> Unit,
+    onCopyCrashReport: () -> Unit,
     onVpnAction: () -> Unit
 ) {
     MaterialTheme(colorScheme = darkColorScheme(
@@ -474,7 +492,7 @@ private fun OnPulseApp(
                     } else {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             when (selectedTab) {
-                                0 -> HomeContent(theme, permissionGranted, connected, message, testResults[selectedServerId], onVpnAction)
+                                0 -> HomeContent(theme, permissionGranted, connected, message, testResults[selectedServerId], crashReportAvailable, onCopyCrashReport, onVpnAction)
                                 2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
                                 else -> ThemePanel(theme, selectedTheme, onThemeSelected)
                             }
@@ -508,7 +526,7 @@ private fun OnPulseApp(
 }
 
 @Composable
-private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, testResult: ServerTestResult?, onVpnAction: () -> Unit) {
+private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, testResult: ServerTestResult?, crashReportAvailable: Boolean, onCopyCrashReport: () -> Unit, onVpnAction: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(8.dp))
         Box(
@@ -537,6 +555,12 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             Spacer(Modifier.width(14.dp))
             Text(message, color = theme.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
             Text("›", color = theme.muted, fontSize = 28.sp)
+        }
+        if (crashReportAvailable) {
+            Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = onCopyCrashReport, modifier = Modifier.fillMaxWidth()) {
+                Text("СКОПИРОВАТЬ ДИАГНОСТИКУ СБОЯ", color = theme.accent, fontSize = 11.sp)
+            }
         }
         if (testResult != null) {
             Spacer(Modifier.height(18.dp))
