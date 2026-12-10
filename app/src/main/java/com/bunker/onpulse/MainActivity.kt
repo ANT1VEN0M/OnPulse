@@ -374,13 +374,18 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
+        DiagnosticsLog.initialize(this)
+        DiagnosticsLog.info("APP", "MainActivity onCreate")
         permissionGranted = VpnService.prepare(this) == null
         autoMode = getSharedPreferences("onpulse_ui", MODE_PRIVATE).getBoolean("auto_mode", true)
-        readPreviousProcessExit()?.let { VpnStatus.update(it, false) }
+        readPreviousProcessExit()?.let {
+            DiagnosticsLog.warn("CRASH", "Previous process exit detected: $it")
+            VpnStatus.update(it, false)
+        }
         // Start a filtered reader for this process before the user retries VPN.
         // The previous run's file is consumed by readPreviousProcessExit first.
         CrashLogCollector.start(this)
-        crashReportAvailable = getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE).contains("last_crash_report")
+        crashReportAvailable = true
         importedServers = ServerConfigStore.load(getSharedPreferences("onpulse_ui", MODE_PRIVATE))
         selectedServerId = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
             .getString("selected_server_id", importedServers.firstOrNull()?.id)
@@ -520,10 +525,12 @@ class MainActivity : ComponentActivity() {
      */
     private fun copyCrashReport() {
         val prefs = getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE)
-        val report = prefs.getString("last_crash_report", "Диагностика не найдена").orEmpty()
+        val crash = prefs.getString("last_crash_report", "").orEmpty()
+        val report = DiagnosticsLog.export(this, crash, CrashLogCollector.readPrevious(this))
         val clipboard = getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(ClipData.newPlainText("OnPulse crash report", report))
-        VpnStatus.update("Диагностика сбоя скопирована. Вставь её сюда.", false)
+        clipboard.setPrimaryClip(ClipData.newPlainText("OnPulse diagnostics", report))
+        DiagnosticsLog.info("DIAGNOSTICS", "Full diagnostic report copied to clipboard (${report.length} chars)")
+        VpnStatus.update("Логи скопированы. Теперь просто вставь их сюда в чат.", false)
     }
 
     private fun readPreviousProcessExit(): String? {
@@ -815,13 +822,16 @@ class MainActivity : ComponentActivity() {
     private fun runAutoSelection() = runServerCheck(autoConnect = true)
 
     private fun runServerCheck(autoConnect: Boolean) {
+        DiagnosticsLog.info("SERVER_CHECK", "Requested; autoConnect=$autoConnect connected=${VpnStatus.connected.value} engineBusy=${VpnStatus.engineBusy.value} serverCount=${importedServers.size}")
         if (VpnStatus.engineBusy.value) {
+            DiagnosticsLog.warn("SERVER_CHECK", "Rejected: engine busy")
             VpnStatus.update("Xray ещё запускается или не подтвердил остановку. Проверка заблокирована, чтобы не пометить все серверы мёртвыми.", false)
             return
         }
         // ServerTester starts and stops its own libXray batch instance.
         // Never run it over the live VPN engine: that would terminate the user's tunnel.
         if (VpnStatus.connected.value) {
+            DiagnosticsLog.warn("SERVER_CHECK", "Rejected: VPN is connected")
             VpnStatus.update("Сначала отключи VPN — проверка серверов временно использует отдельный Xray-процесс.", true)
             return
         }
@@ -838,6 +848,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         isTestingServers = true
+        DiagnosticsLog.info("SERVER_CHECK", "Starting scan: candidates=${candidates.size}, targets=${selectedTargets.size}, autoConnect=$autoConnect")
         // The probe batch owns the process-wide libXray instance just like a live VPN session.
         // Lock it before leaving the UI thread so START cannot race the scan.
         VpnStatus.setEngineBusy(true)
@@ -860,6 +871,7 @@ class MainActivity : ComponentActivity() {
                     "Проверочный Xray не подтвердил остановку. Новая проверка и подключение заблокированы."
                 }
                 VpnStatus.setEngineBusy(false)
+                DiagnosticsLog.info("SERVER_CHECK", "Completed successfully: results=${passed.size}, alive=${passed.count { it.passed }}")
                 runOnUiThread { testResults = passed.associateBy { it.server.id } }
                 val preferred = selectedServerId?.let { id -> passed.firstOrNull { it.server.id == id && it.passed } }
                 // Auto mode always picks the fastest passing server; manual mode keeps the user's selection.
@@ -882,9 +894,11 @@ class MainActivity : ComponentActivity() {
                     VpnStatus.update("Проверка завершена. Живых серверов: ${passed.count { it.passed }}. Выбранный сервер сохранён — нажми Пуск, если он прошёл проверку.", false)
                 }
             } catch (error: Throwable) {
+                DiagnosticsLog.error("SERVER_CHECK", "Scan failed; checking native engine state", error)
                 // Keep the lock if libXray is still running or its state cannot be read.
                 val nativeStillRunning = runCatching { XrayEngine.isRunning() }.getOrDefault(true)
                 VpnStatus.setEngineBusy(nativeStillRunning)
+                DiagnosticsLog.warn("SERVER_CHECK", "Failure cleanup state: nativeStillRunning=$nativeStillRunning")
                 VpnStatus.update("Ошибка проверки: ${error.message ?: "неизвестная ошибка"}", false)
             } finally {
                 runOnUiThread { isTestingServers = false }
@@ -918,6 +932,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startVpn(raw: String) {
+        DiagnosticsLog.info("VPN", "Start requested from MainActivity")
         val intent = Intent(this, OnPulseVpnService::class.java)
             .setAction(OnPulseVpnService.ACTION_START)
             .putExtra(OnPulseVpnService.EXTRA_CONFIG, raw)
@@ -925,6 +940,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopVpn() {
+        DiagnosticsLog.info("VPN", "Stop requested from MainActivity")
         val intent = Intent(this, OnPulseVpnService::class.java).setAction(OnPulseVpnService.ACTION_STOP)
         startService(intent)
     }
@@ -1249,7 +1265,7 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
         if (crashReportAvailable) {
             Spacer(Modifier.height(10.dp))
             OutlinedButton(onClick = onCopyCrashReport, modifier = Modifier.fillMaxWidth()) {
-                Text("СКОПИРОВАТЬ ДИАГНОСТИКУ СБОЯ", color = theme.accent, fontSize = 11.sp)
+                Text("СКОПИРОВАТЬ ЛОГИ ДИАГНОСТИКИ", color = theme.accent, fontSize = 11.sp)
             }
         }
     }
