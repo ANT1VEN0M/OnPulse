@@ -497,7 +497,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun fetchSubscriptionBody(url: String): String {
-        var lastError: Throwable? = null
+        var lastError: Exception? = null
         repeat(2) { attempt ->
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
@@ -509,7 +509,7 @@ class MainActivity : ComponentActivity() {
             }
             try {
                 return readSubscriptionBody(connection)
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 lastError = error
                 if (attempt == 0) Thread.sleep(700)
             } finally {
