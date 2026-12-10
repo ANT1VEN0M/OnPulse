@@ -22,6 +22,7 @@ import androidx.core.content.ContextCompat
 import com.bunker.onpulse.vpn.OnPulseVpnService
 import com.bunker.onpulse.vpn.VpnStatus
 import com.bunker.onpulse.vpn.ServerTester
+import com.bunker.onpulse.vpn.XrayEngine
 import com.bunker.onpulse.vpn.ServerTestResult
 import com.bunker.onpulse.vpn.ServiceCheckTarget
 import androidx.core.view.WindowCompat
