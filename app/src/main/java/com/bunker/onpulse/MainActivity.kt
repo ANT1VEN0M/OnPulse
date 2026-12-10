@@ -507,6 +507,7 @@ class MainActivity : ComponentActivity() {
                 onToggleSubscription = ::toggleSubscription,
                 onRemoveSubscription = ::removeSubscription,
                 onDeleteUnavailable = ::deleteUnavailable,
+                onRemoveServer = ::removeServer,
                 onRunSpeedTest = ::runSpeedTest,
                 autoMode = autoMode,
                 trafficDownload = trafficRxText,
@@ -832,6 +833,20 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    private fun removeServer(serverId: String) {
+        if (VpnStatus.connected.value && importedServers.firstOrNull { it.id == serverId }?.raw == VpnStatus.activeConfig.value) {
+            importMessage = "Сначала отключи VPN, чтобы удалить активный сервер."
+            return
+        }
+        saveServers(importedServers.filterNot { it.id == serverId })
+        testResults = testResults - serverId
+        if (selectedServerId == serverId) {
+            selectedServerId = null
+            getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().remove("selected_server_id").apply()
+        }
+        importMessage = "Сервер удалён."
+    }
+
     private fun deleteUnavailable() {
         val ids = testResults.values.filter { !it.passed }.map { it.server.id }.toSet()
         if (ids.isEmpty()) return
@@ -1054,6 +1069,7 @@ private fun OnPulseApp(
     onToggleSubscription: (String) -> Unit,
     onRemoveSubscription: (String) -> Unit,
     onDeleteUnavailable: () -> Unit,
+    onRemoveServer: (String) -> Unit,
     onRunSpeedTest: () -> Unit,
     onRunServerCheck: () -> Unit,
     onConnectSelected: () -> Unit,
@@ -1183,7 +1199,7 @@ private fun OnPulseApp(
                         label = "onpulse-screen-transition"
                     ) { tab ->
                         if (tab == 1) {
-                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, subscriptionUrls, subscriptionUpdatedAt, disabledSubscriptionUrls, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onRefreshSubscription, onToggleSubscription, onRemoveSubscription, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
+                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, subscriptionUrls, subscriptionUpdatedAt, disabledSubscriptionUrls, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onRefreshSubscription, onToggleSubscription, onRemoveSubscription, onDeleteUnavailable, onRemoveServer, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
                         } else {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 when (tab) {
@@ -1519,6 +1535,7 @@ private fun ServersPanel(
     onToggleSubscription: (String) -> Unit,
     onRemoveSubscription: (String) -> Unit,
     onDeleteUnavailable: () -> Unit,
+    onRemoveServer: (String) -> Unit,
     onRunServerCheck: () -> Unit,
     onConnectSelected: () -> Unit,
     modifier: Modifier = Modifier
