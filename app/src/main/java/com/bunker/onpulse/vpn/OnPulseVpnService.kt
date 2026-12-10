@@ -40,6 +40,7 @@ class OnPulseVpnService : VpnService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            VpnStatus.setEngineBusy(true)
             val generation = synchronized(commandGeneration) {
                 commandGeneration.incrementAndGet()
             }
@@ -62,6 +63,7 @@ class OnPulseVpnService : VpnService() {
             return START_NOT_STICKY
         }
 
+        VpnStatus.setEngineBusy(true)
         val generation = synchronized(commandGeneration) {
             val next = commandGeneration.incrementAndGet()
             getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
@@ -128,12 +130,14 @@ class OnPulseVpnService : VpnService() {
                 healthProblemReported = false
                 startHealthMonitorLocked()
                 markStage("Сервис отметил подключение")
+                VpnStatus.setEngineBusy(false)
                 VpnStatus.update("Защищённое соединение активно", true)
                 updateNotification("OnPulse подключён")
             } catch (error: Throwable) {
                 Log.e("OnPulse-VPN", "Tunnel start failed", error)
                 stopHealthMonitorLocked()
-                runCatching { XrayEngine.stop() }
+                val cleanupError = runCatching { XrayEngine.stop() }.exceptionOrNull()
+                VpnStatus.setEngineBusy(cleanupError != null)
                 XrayEngine.detachService(this)
                 runCatching { tun?.close() }
                 tun = null
@@ -237,9 +241,13 @@ class OnPulseVpnService : VpnService() {
             engineStarted = false
             runCatching { tun?.close() }
             tun = null
+            // A failed native stop must keep the engine locked. Otherwise the UI
+            // can launch a probe batch while the previous Xray is still alive,
+            // which makes every server look dead on the next scan.
+            VpnStatus.setEngineBusy(stopError != null)
             VpnStatus.update(
                 if (stopError == null) "VPN отключён"
-                else "Ошибка остановки Xray: ${stopError.message ?: "процесс не подтвердил остановку"}",
+                else "Ошибка остановки Xray: ${stopError.message ?: "процесс не подтвердил остановку"}. Повторное подключение и проверка заблокированы.",
                 false
             )
             stopForeground(STOP_FOREGROUND_REMOVE)
