@@ -74,8 +74,9 @@ class OnPulseVpnService : VpnService() {
                 markStage("Вызов runXray")
                 XrayEngine.start(config)
                 markStage("runXray вернулся, Xray running=true")
-                verifyTunnelConnectivity()
-                markStage("Трафик через VPN подтверждён")
+                // Do not issue an HTTP request from the VPN startup path.
+                // Keep startup isolated from Android's network stack while diagnosing
+                // the native SIGABRT observed immediately after runXray.
                 check(XrayEngine.isRunning()) { "Xray остановился сразу после запуска" }
 
                 engineStarted = true
