@@ -22,6 +22,7 @@ import com.bunker.onpulse.vpn.OnPulseVpnService
 import com.bunker.onpulse.vpn.VpnStatus
 import com.bunker.onpulse.vpn.ServerTester
 import com.bunker.onpulse.vpn.ServerTestResult
+import com.bunker.onpulse.vpn.ServiceCheckTarget
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.Canvas
@@ -272,6 +273,7 @@ class MainActivity : ComponentActivity() {
     @Volatile private var isTestingServers = false
     private var importMessage by mutableStateOf<String?>(null)
     private var testResults by mutableStateOf<Map<String, ServerTestResult>>(emptyMap())
+    private var serviceTargets by mutableStateOf(ServiceCheckTarget.defaults)
     private var subscriptionUrls by mutableStateOf<List<String>>(emptyList())
     private var isLoadingSubscription by mutableStateOf(false)
     private var speedTestRunning by mutableStateOf(false)
@@ -333,6 +335,7 @@ class MainActivity : ComponentActivity() {
             .getString("selected_server_id", importedServers.firstOrNull()?.id)
             ?.takeIf { id -> importedServers.any { it.id == id } }
         val prefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
+        serviceTargets = loadServiceTargets(prefs)
         val savedSubscriptionUrls = prefs.getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
         subscriptionUrls = (savedSubscriptionUrls + BUNKER_MIX_URL).distinct()
         prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet()).apply()
@@ -358,6 +361,12 @@ class MainActivity : ComponentActivity() {
                 servers = importedServers,
                 selectedServerId = selectedServerId,
                 testResults = testResults,
+                serviceTargets = serviceTargets,
+                onServiceTargetsChange = { updated ->
+                    serviceTargets = updated
+                    testResults = emptyMap()
+                    saveServiceTargets(prefs, updated)
+                },
                 subscriptionCount = subscriptionUrls.size,
                 isLoadingSubscription = isLoadingSubscription,
                 speedTestRunning = speedTestRunning,
@@ -672,6 +681,11 @@ class MainActivity : ComponentActivity() {
         }
         if (isTestingServers) return
         val candidates = importedServers.toList()
+        val selectedTargets = serviceTargets.filter { it.enabled }
+        if (selectedTargets.isEmpty()) {
+            VpnStatus.update("Выбери хотя бы один сервис в разделе «Ещё → Сервисы проверки»", false)
+            return
+        }
         if (candidates.isEmpty()) {
             VpnStatus.update("Нет импортированных серверов", false)
             return
@@ -683,6 +697,7 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread { testResults = emptyMap() }
                 val passed = ServerTester.testAll(
                     candidates,
+                    targets = selectedTargets,
                     onProgress = { status -> VpnStatus.update(status, false) },
                     onServerResult = { result ->
                         runOnUiThread { testResults = testResults + (result.server.id to result) }
@@ -717,6 +732,31 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    private fun loadServiceTargets(prefs: android.content.SharedPreferences): List<ServiceCheckTarget> {
+        val saved = prefs.getStringSet("service_check_targets", null) ?: return ServiceCheckTarget.defaults
+        val parsed = saved.mapNotNull { row ->
+            val parts = row.split('\t', limit = 4)
+            if (parts.size != 4) null else ServiceCheckTarget(
+                name = parts[2],
+                url = parts[3],
+                enabled = parts[0] == "1",
+                custom = parts[1] == "1"
+            )
+        }
+        if (parsed.isEmpty()) return ServiceCheckTarget.defaults
+        // Add newly introduced built-in checks after app updates without resetting
+        // the user's existing on/off choices or custom entries.
+        val known = parsed.map { it.name.lowercase() }.toSet()
+        return parsed + ServiceCheckTarget.defaults.filter { it.name.lowercase() !in known }
+    }
+
+    private fun saveServiceTargets(prefs: android.content.SharedPreferences, targets: List<ServiceCheckTarget>) {
+        val saved = targets.map { target ->
+            "${if (target.enabled) 1 else 0}\t${if (target.custom) 1 else 0}\t${target.name}\t${target.url}"
+        }.toSet()
+        prefs.edit().putStringSet("service_check_targets", saved).apply()
+    }
+
     private fun startVpn(raw: String) {
         val intent = Intent(this, OnPulseVpnService::class.java)
             .setAction(OnPulseVpnService.ACTION_START)
@@ -748,6 +788,8 @@ private fun OnPulseApp(
     selectedServerId: String?,
     onServerSelected: (String) -> Unit,
     testResults: Map<String, ServerTestResult>,
+    serviceTargets: List<ServiceCheckTarget>,
+    onServiceTargetsChange: (List<ServiceCheckTarget>) -> Unit,
     subscriptionCount: Int,
     isLoadingSubscription: Boolean,
     speedTestRunning: Boolean,
@@ -819,13 +861,17 @@ private fun OnPulseApp(
                 Spacer(Modifier.height(22.dp))
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     if (selectedTab == 1) {
-                        ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
+                        ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
                     } else {
                         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             when (selectedTab) {
-                                0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], crashReportAvailable, onCopyCrashReport, onVpnAction)
+                                0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], serviceTargets, crashReportAvailable, onCopyCrashReport, onVpnAction)
                                 2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
-                                else -> ThemePanel(theme, selectedTheme, onThemeSelected)
+                                else -> {
+                                    ThemePanel(theme, selectedTheme, onThemeSelected)
+                                    Spacer(Modifier.height(26.dp))
+                                    ServiceChecksPanel(theme, serviceTargets, onServiceTargetsChange)
+                                }
                             }
                             Spacer(Modifier.height(20.dp))
                         }
@@ -857,7 +903,7 @@ private fun OnPulseApp(
 }
 
 @Composable
-private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, autoMode: Boolean, trafficDownload: String, trafficUpload: String, onAutoModeChange: (Boolean) -> Unit, selectedServer: ServerConfig?, testResult: ServerTestResult?, crashReportAvailable: Boolean, onCopyCrashReport: () -> Unit, onVpnAction: () -> Unit) {
+private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, autoMode: Boolean, trafficDownload: String, trafficUpload: String, onAutoModeChange: (Boolean) -> Unit, selectedServer: ServerConfig?, testResult: ServerTestResult?, serviceTargets: List<ServiceCheckTarget>, crashReportAvailable: Boolean, onCopyCrashReport: () -> Unit, onVpnAction: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(8.dp))
         Column(
@@ -927,20 +973,24 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             Spacer(Modifier.height(18.dp))
             Text("ДОСТУП К СЕРВИСАМ", color = theme.muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
             Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Telegram" to "TG", "YouTube" to "YT", "ChatGPT" to "GPT", "Gemini" to "GEM").forEach { (name, short) ->
-                    val ok = testResult.serviceResults[name] == true
-                    Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                            .background(theme.surface.copy(alpha = 0.92f))
-                            .border(1.dp, if (ok) Color(0xFF3FA879) else theme.muted.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
-                            .padding(vertical = 9.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(if (ok) "✓" else "×", color = if (ok) Color(0xFF3FA879) else theme.muted, fontSize = 15.sp)
-                        Text(short, color = theme.text, fontSize = 9.sp)
+            serviceTargets.filter { it.enabled }.chunked(4).forEach { rowTargets ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    rowTargets.forEach { target ->
+                        val ok = testResult.serviceResults[target.name] == true
+                        Column(
+                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                                .background(theme.surface.copy(alpha = 0.92f))
+                                .border(1.dp, if (ok) Color(0xFF3FA879) else theme.muted.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
+                                .padding(vertical = 9.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(if (ok) "✓" else "×", color = if (ok) Color(0xFF3FA879) else theme.muted, fontSize = 15.sp)
+                            Text(target.name, color = theme.text, fontSize = 9.sp, maxLines = 1)
+                        }
                     }
+                    repeat(4 - rowTargets.size) { Spacer(Modifier.weight(1f)) }
                 }
+                Spacer(Modifier.height(6.dp))
             }
         }
         Spacer(Modifier.height(20.dp))
@@ -1039,6 +1089,7 @@ private fun ServersPanel(
     selectedServerId: String?,
     onServerSelected: (String) -> Unit,
     testResults: Map<String, ServerTestResult>,
+    serviceTargets: List<ServiceCheckTarget>,
     subscriptionCount: Int,
     isLoadingSubscription: Boolean,
     importMessage: String?,
@@ -1258,8 +1309,8 @@ private fun ServersPanel(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        listOf("TG" to "Telegram", "YT" to "YouTube", "GPT" to "ChatGPT", "GEM" to "Gemini")
-                                            .joinToString("  ") { (short, full) -> "$short ${if (result.serviceResults[full] == true) "✓" else "×"}" },
+                                        serviceTargets.filter { it.enabled }
+                                            .joinToString("  ") { target -> "${target.name.take(8)} ${if (result.serviceResults[target.name] == true) "✓" else "×"}" },
                                         color = theme.muted,
                                         fontSize = 10.sp
                                     )
@@ -1282,6 +1333,120 @@ private fun ServersPanel(
                 Text(importMessage, color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
             }
         }
+    }
+}
+
+@Composable
+private fun ServiceChecksPanel(
+    theme: PulseTheme,
+    targets: List<ServiceCheckTarget>,
+    onTargetsChange: (List<ServiceCheckTarget>) -> Unit
+) {
+    var customName by remember { mutableStateOf("") }
+    var customUrl by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Column(Modifier.fillMaxWidth()) {
+        Text("СЕРВИСЫ ПРОВЕРКИ", color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
+        Spacer(Modifier.height(7.dp))
+        Text("Отметь сайты, которые должны открываться через VPN. Сервер пройдёт проверку, только если ответили все выбранные сервисы.", color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("ВКЛЮЧЕНО: ${targets.count { it.enabled }} ИЗ ${targets.size}", color = theme.accent, fontSize = 10.sp, letterSpacing = 1.sp)
+            TextButton(onClick = { onTargetsChange(targets.map { it.copy(enabled = true) }) }) {
+                Text("ВЫБРАТЬ ВСЁ", color = theme.accent, fontSize = 10.sp)
+            }
+        }
+        fun applyPreset(names: Set<String>) {
+            onTargetsChange(targets.map { target ->
+                if (target.custom) target else target.copy(enabled = target.name in names)
+            })
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { applyPreset(setOf("Telegram", "YouTube", "ChatGPT", "Gemini")) }, modifier = Modifier.weight(1f)) { Text("БАЗОВЫЕ", fontSize = 9.sp, color = theme.accent) }
+                TextButton(onClick = { applyPreset(setOf("Яндекс Маркет", "Ozon", "Wildberries", "Avito", "Мегамаркет", "DNS", "AliExpress")) }, modifier = Modifier.weight(1f)) { Text("МАГАЗИНЫ", fontSize = 9.sp, color = theme.accent) }
+                TextButton(onClick = { applyPreset(setOf("ВКонтакте", "VK Видео", "TikTok", "Instagram", "Facebook", "X", "Reddit")) }, modifier = Modifier.weight(1f)) { Text("СОЦСЕТИ", fontSize = 9.sp, color = theme.accent) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { applyPreset(setOf("YouTube", "VK Видео", "Netflix", "Spotify", "Twitch", "RuTube")) }, modifier = Modifier.weight(1f)) { Text("ВИДЕО / МУЗЫКА", fontSize = 9.sp, color = theme.accent) }
+                TextButton(onClick = { onTargetsChange(targets.map { it.copy(enabled = false) }) }, modifier = Modifier.weight(1f)) { Text("ОТКЛЮЧИТЬ ВСЁ", fontSize = 9.sp, color = theme.muted) }
+            }
+        }
+        targets.forEach { target ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(theme.surface.copy(alpha = 0.96f))
+                    .border(1.dp, theme.muted.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(target.name, color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(target.url, color = theme.muted, fontSize = 9.sp, maxLines = 1)
+                }
+                if (target.custom) {
+                    TextButton(onClick = { onTargetsChange(targets.filterNot { it == target }) }) {
+                        Text("УДАЛИТЬ", color = theme.accent, fontSize = 9.sp)
+                    }
+                }
+                Switch(
+                    checked = target.enabled,
+                    onCheckedChange = { enabled ->
+                        onTargetsChange(targets.map { if (it == target) it.copy(enabled = enabled) else it })
+                    }
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("ДОБАВИТЬ СВОЙ САЙТ", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
+        Spacer(Modifier.height(7.dp))
+        OutlinedTextField(
+            value = customName,
+            onValueChange = { customName = it; error = null },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Название") },
+            placeholder = { Text("Например, мой сервис") }
+        )
+        Spacer(Modifier.height(7.dp))
+        OutlinedTextField(
+            value = customUrl,
+            onValueChange = { customUrl = it; error = null },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("HTTPS-адрес") },
+            placeholder = { Text("https://example.com/") }
+        )
+        if (error != null) {
+            Spacer(Modifier.height(5.dp))
+            Text(error.orEmpty(), color = theme.accent, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = {
+                val name = customName.trim()
+                val url = customUrl.trim()
+                val parsed = runCatching { URL(url) }.getOrNull()
+                when {
+                    name.isBlank() || name.length > 32 -> error = "Укажи название до 32 символов."
+                    parsed == null || parsed.protocol != "https" || parsed.host.isBlank() -> error = "Нужна корректная HTTPS-ссылка."
+                    targets.any { it.name.equals(name, true) || it.url.equals(url, true) } -> error = "Такой сервис уже добавлен."
+                    targets.count { it.custom } >= 30 -> error = "Можно добавить не более 30 собственных сервисов."
+                    else -> {
+                        onTargetsChange(targets + ServiceCheckTarget(name, url, enabled = true, custom = true))
+                        customName = ""
+                        customUrl = ""
+                        error = null
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = theme.accent)
+        ) { Text("ДОБАВИТЬ СЕРВИС", color = Color.White) }
+        Spacer(Modifier.height(6.dp))
+        Text("Проверка отправляет HTTP GET-запрос через тестируемый сервер. Ответы 2xx–4xx считаются доступностью сайта: например, защита сайта может вернуть 403, но соединение с ним работает.", color = theme.muted, fontSize = 10.sp, lineHeight = 15.sp)
     }
 }
 

@@ -9,6 +9,47 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 
+data class ServiceCheckTarget(
+    val name: String,
+    val url: String,
+    val enabled: Boolean = true,
+    val custom: Boolean = false
+) {
+    companion object {
+        val defaults = listOf(
+            ServiceCheckTarget("Telegram", "https://web.telegram.org/"),
+            ServiceCheckTarget("YouTube", "https://www.youtube.com/generate_204"),
+            ServiceCheckTarget("ChatGPT", "https://chatgpt.com/"),
+            ServiceCheckTarget("Gemini", "https://gemini.google.com/"),
+            ServiceCheckTarget("ВКонтакте", "https://vk.com/", enabled = false),
+            ServiceCheckTarget("Google", "https://www.google.com/generate_204", enabled = false),
+            ServiceCheckTarget("Google Play", "https://play.google.com/store", enabled = false),
+            ServiceCheckTarget("Яндекс Маркет", "https://market.yandex.ru/", enabled = false),
+            ServiceCheckTarget("Ozon", "https://www.ozon.ru/", enabled = false),
+            ServiceCheckTarget("Wildberries", "https://www.wildberries.ru/", enabled = false),
+            ServiceCheckTarget("Avito", "https://www.avito.ru/", enabled = false),
+            ServiceCheckTarget("Discord", "https://discord.com/app", enabled = false),
+            ServiceCheckTarget("Steam", "https://store.steampowered.com/", enabled = false),
+            ServiceCheckTarget("WhatsApp", "https://web.whatsapp.com/", enabled = false),
+            ServiceCheckTarget("VK Видео", "https://vkvideo.ru/", enabled = false),
+            ServiceCheckTarget("TikTok", "https://www.tiktok.com/", enabled = false),
+            ServiceCheckTarget("Instagram", "https://www.instagram.com/", enabled = false),
+            ServiceCheckTarget("Facebook", "https://www.facebook.com/", enabled = false),
+            ServiceCheckTarget("X", "https://x.com/", enabled = false),
+            ServiceCheckTarget("Reddit", "https://www.reddit.com/", enabled = false),
+            ServiceCheckTarget("Netflix", "https://www.netflix.com/", enabled = false),
+            ServiceCheckTarget("Spotify", "https://open.spotify.com/", enabled = false),
+            ServiceCheckTarget("Twitch", "https://www.twitch.tv/", enabled = false),
+            ServiceCheckTarget("GitHub", "https://github.com/", enabled = false),
+            ServiceCheckTarget("RuTube", "https://rutube.ru/", enabled = false),
+            ServiceCheckTarget("Мегамаркет", "https://megamarket.ru/", enabled = false),
+            ServiceCheckTarget("DNS", "https://www.dns-shop.ru/", enabled = false),
+            ServiceCheckTarget("AliExpress", "https://aliexpress.ru/", enabled = false),
+            ServiceCheckTarget("Яндекс", "https://ya.ru/", enabled = false)
+        )
+    }
+}
+
 data class ServerTestResult(
     val server: ServerConfig,
     val passed: Boolean,
@@ -25,21 +66,15 @@ private data class EndpointResult(
 )
 
 object ServerTester {
-    private val targets = listOf(
-        "Telegram" to "https://web.telegram.org/",
-        "YouTube" to "https://www.youtube.com/generate_204",
-        "ChatGPT" to "https://chatgpt.com/",
-        "Gemini" to "https://gemini.google.com/"
-    )
-
     private const val MAX_PARALLEL_REQUESTS = 32
 
     fun testAll(
         servers: List<ServerConfig>,
+        targets: List<ServiceCheckTarget>,
         onProgress: (String) -> Unit,
         onServerResult: (ServerTestResult) -> Unit = {}
     ): List<ServerTestResult> {
-        if (servers.isEmpty()) return emptyList()
+        if (servers.isEmpty() || targets.isEmpty()) return emptyList()
 
         val results = mutableListOf<ServerTestResult>()
         var engineRunning = false
@@ -51,7 +86,7 @@ object ServerTester {
                 val result = ServerTestResult(
                     servers[index], false, Long.MAX_VALUE,
                     "Конфигурация отклонена: $reason",
-                    targets.associate { it.first to false }
+                    targets.associate { it.name to false }
                 )
                 results.add(result)
                 onServerResult(result)
@@ -67,8 +102,8 @@ object ServerTester {
             servers.forEachIndexed { index, _ ->
                 if (index !in batch.validIndices) return@forEachIndexed
                 val proxyPort = 20000 + index
-                targets.forEach { (name, endpoint) ->
-                    completion.submit(Callable { checkEndpoint(index, name, endpoint, proxyPort) })
+                targets.forEach { target ->
+                    completion.submit(Callable { checkEndpoint(index, target.name, target.url, proxyPort) })
                     submitted++
                 }
             }
@@ -87,7 +122,7 @@ object ServerTester {
                         val failures = checks.filter { it.failure != null }
                         val passed = failures.isEmpty() && times.size == targets.size
                         val serviceResults = targets.associate { target ->
-                            target.first to checks.any { it.service == target.first && it.failure == null }
+                            target.name to checks.any { it.service == target.name && it.failure == null }
                         }
                         val serverResult = ServerTestResult(
                             server = server,
@@ -111,7 +146,7 @@ object ServerTester {
                 if (results.none { it.server.id == server.id }) {
                     val failed = ServerTestResult(
                         server, false, Long.MAX_VALUE, "Ошибка проверки: $reason",
-                        targets.associate { it.first to false }
+                        targets.associate { it.name to false }
                     )
                     results.add(failed)
                     onServerResult(failed)
@@ -147,7 +182,7 @@ object ServerTester {
             connection.setRequestProperty("User-Agent", "OnPulse-Android/1.0")
             val status = connection.responseCode
             val elapsed = (System.nanoTime() - started) / 1_000_000
-            if (status in 200..399) EndpointResult(serverIndex, name, elapsed, null)
+            if (status in 200..499) EndpointResult(serverIndex, name, elapsed, null)
             else EndpointResult(serverIndex, name, null, "$name: HTTP $status")
         } catch (error: Exception) {
             EndpointResult(serverIndex, name, null, "$name: ${error.message ?: error.javaClass.simpleName}")
