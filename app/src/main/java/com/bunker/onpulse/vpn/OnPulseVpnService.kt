@@ -10,9 +10,11 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import androidx.core.app.NotificationCompat
+import com.bunker.onpulse.DiagnosticsLog
 
 class OnPulseVpnService : VpnService() {
     companion object {
@@ -30,14 +32,21 @@ class OnPulseVpnService : VpnService() {
     private var tun: ParcelFileDescriptor? = null
     private var engineStarted = false
     private val lock = Any()
+    // Latest command wins: a delayed START must never resurrect a tunnel after STOP.
+    private val commandGeneration = AtomicLong(0L)
     private val healthExecutor = Executors.newSingleThreadScheduledExecutor()
     private var healthTask: ScheduledFuture<*>? = null
     private var consecutiveEngineMisses = 0
     private var healthProblemReported = false
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        DiagnosticsLog.info("VPN_SERVICE", "onStartCommand action=${intent?.action ?: "null"} startId=$startId")
         if (intent?.action == ACTION_STOP) {
-            stopTunnel()
+            VpnStatus.setEngineBusy(true)
+            val generation = synchronized(commandGeneration) {
+                commandGeneration.incrementAndGet()
+            }
+            Thread { stopTunnel(generation, startId) }.start()
             return START_NOT_STICKY
         }
 
@@ -56,20 +65,40 @@ class OnPulseVpnService : VpnService() {
             return START_NOT_STICKY
         }
 
-        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-            .putString(KEY_LAST_CONFIG, raw)
-            .apply()
+        VpnStatus.setEngineBusy(true)
+        val generation = synchronized(commandGeneration) {
+            val next = commandGeneration.incrementAndGet()
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                .putString(KEY_LAST_CONFIG, raw)
+                .apply()
+            next
+        }
 
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification("Запуск VPN…"))
-        Thread { startTunnel(raw) }.start()
+        Thread { startTunnel(raw, generation, startId) }.start()
         return START_STICKY
     }
 
-    private fun startTunnel(raw: String) {
-        synchronized(lock) {
-            if (engineStarted) return
+    private fun startTunnel(raw: String, generation: Long, startId: Int) {
+        DiagnosticsLog.info("VPN_SERVICE", "startTunnel entered generation=$generation startId=$startId")
+        XrayEngine.withLifecycleLock {
+            synchronized(lock) {
+            if (generation != commandGeneration.get()) return
+            if (engineStarted) {
+                VpnStatus.setEngineBusy(false)
+                return
+            }
             try {
+                // A previous stop may have timed out while native Xray was still alive.
+                // Retry cleanup before creating another TUN session.
+                if (runCatching { XrayEngine.isRunning() }.getOrDefault(false)) {
+                    XrayEngine.stop()
+                    check(!XrayEngine.isRunning()) {
+                        "Предыдущий процесс Xray ещё работает; новый туннель не запускался"
+                    }
+                }
+                DiagnosticsLog.info("VPN_SERVICE", "Preparing Android TUN and split routing")
                 VpnStatus.update("Подготовка защищённого туннеля…", false)
                 val builder = Builder()
                     .setSession("OnPulse")
@@ -80,31 +109,15 @@ class OnPulseVpnService : VpnService() {
                     .addRoute("::", 0)
                     .addDnsServer("1.1.1.1")
                     .addDnsServer("2606:4700:4700::1111")
-
-                // Split tunneling is applied by Android's VPN builder, so excluded
-                // apps bypass the VPN interface instead of being routed back into Xray.
                 val splitPrefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
                 val splitMode = splitPrefs.getString("split_tunnel_mode", "all") ?: "all"
-                val splitPackages = splitPrefs.getStringSet("split_tunnel_packages", emptySet())
-                    ?.filter { it.isNotBlank() }
-                    .orEmpty()
-                require(splitMode in setOf("all", "selected", "excluded")) {
-                    "Неизвестный режим маршрутизации приложений: $splitMode"
+                val splitPackages = splitPrefs.getStringSet("split_tunnel_packages", emptySet())?.filter { it.isNotBlank() }.orEmpty()
+                require(splitMode in setOf("all", "selected", "excluded")) { "Неизвестный режим маршрутизации: $splitMode" }
+                if (splitMode == "selected") require(splitPackages.isNotEmpty()) { "Выбери приложения для режима «Только выбранные»." }
+                if (splitMode != "all") splitPackages.forEach { packageName ->
+                    if (splitMode == "selected") builder.addAllowedApplication(packageName)
+                    else builder.addDisallowedApplication(packageName)
                 }
-                if (splitMode == "selected") {
-                    require(splitPackages.isNotEmpty()) {
-                        "Режим «Только выбранные приложения» включён, но список пуст. Выбери приложения в настройках маршрутизации."
-                    }
-                }
-                if (splitMode != "all") {
-                    splitPackages.forEach { packageName ->
-                        // Never silently skip a package: in selected-only mode that
-                        // could accidentally turn an empty allow-list into full VPN routing.
-                        if (splitMode == "selected") builder.addAllowedApplication(packageName)
-                        else builder.addDisallowedApplication(packageName)
-                    }
-                }
-
                 val descriptor = builder.establish() ?: error("Android не создал VPN-интерфейс")
                 tun = descriptor
                 markStage("TUN создан, fd=${descriptor.fd}")
@@ -112,11 +125,14 @@ class OnPulseVpnService : VpnService() {
                 val config = XrayEngine.buildTunConfig(raw, descriptor.fd)
                 markStage("Конфигурация TUN собрана")
                 XrayEngine.validate(config)
+                DiagnosticsLog.info("VPN_SERVICE", "Xray config validation passed")
                 markStage("Конфигурация прошла testXray")
                 XrayEngine.createSocketController(this)
                 markStage("Socket controller зарегистрирован")
                 markStage("Вызов runXray")
+                DiagnosticsLog.info("VPN_SERVICE", "Calling native Xray start")
                 XrayEngine.start(config)
+                DiagnosticsLog.info("VPN_SERVICE", "Native Xray start returned")
                 markStage("runXray вернулся, Xray running=true")
                 check(XrayEngine.isRunning()) { "Xray остановился сразу после запуска" }
 
@@ -125,22 +141,35 @@ class OnPulseVpnService : VpnService() {
                 healthProblemReported = false
                 startHealthMonitorLocked()
                 markStage("Сервис отметил подключение")
+                VpnStatus.setEngineBusy(false)
                 VpnStatus.update("Защищённое соединение активно", true)
                 updateNotification("OnPulse подключён")
             } catch (error: Throwable) {
+                DiagnosticsLog.error("VPN_SERVICE", "Tunnel start failed", error)
                 Log.e("OnPulse-VPN", "Tunnel start failed", error)
                 stopHealthMonitorLocked()
-                runCatching { XrayEngine.stop() }
+                val cleanupError = runCatching { XrayEngine.stop() }.exceptionOrNull()
+                VpnStatus.setEngineBusy(cleanupError != null)
                 XrayEngine.detachService(this)
                 runCatching { tun?.close() }
                 tun = null
                 engineStarted = false
-                getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                    .remove(KEY_LAST_CONFIG)
-                    .apply()
-                VpnStatus.update("Ошибка запуска: ${error.message ?: "неизвестная ошибка"}", false)
+                synchronized(commandGeneration) {
+                    if (generation == commandGeneration.get()) {
+                        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                            .remove(KEY_LAST_CONFIG)
+                            .apply()
+                    }
+                }
+                val failedStage = getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE)
+                    .getString("last_stage", "этап не определён") ?: "этап не определён"
+                VpnStatus.update(
+                    "Ошибка запуска · этап: $failedStage · ${error.message ?: "неизвестная ошибка"}",
+                    false
+                )
                 stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                stopSelfResult(startId)
+            }
             }
         }
     }
@@ -168,7 +197,8 @@ class OnPulseVpnService : VpnService() {
     }
 
     private fun checkEngineHealth() {
-        synchronized(lock) {
+        XrayEngine.withLifecycleLock {
+            synchronized(lock) {
             if (!engineStarted) return
             val running = runCatching { XrayEngine.isRunning() }
                 .onFailure { Log.w("OnPulse-VPN", "Xray health check failed", it) }
@@ -192,10 +222,12 @@ class OnPulseVpnService : VpnService() {
                 VpnStatus.update("VPN запущен, но Xray не отвечает", false)
                 updateNotification("Проблема с VPN-соединением")
             }
+            }
         }
     }
 
     private fun markStage(stage: String) {
+        DiagnosticsLog.info("VPN_STAGE", stage)
         getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE).edit()
             .putString("last_stage", stage)
             .putLong("last_stage_time", System.currentTimeMillis())
@@ -203,20 +235,44 @@ class OnPulseVpnService : VpnService() {
         Log.i("OnPulse-VPN", "STAGE: $stage")
     }
 
-    private fun stopTunnel() {
-        synchronized(lock) {
+    private fun stopTunnel(expectedGeneration: Long? = null, startId: Int? = null) {
+        DiagnosticsLog.info("VPN_SERVICE", "stopTunnel entered generation=${expectedGeneration ?: "destroy/revoke"} startId=$startId")
+        if (expectedGeneration == null) {
+            synchronized(commandGeneration) { commandGeneration.incrementAndGet() }
+        }
+        XrayEngine.withLifecycleLock {
+            synchronized(lock) {
+            if (expectedGeneration != null && expectedGeneration != commandGeneration.get()) return
             stopHealthMonitorLocked()
-            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
-                .remove(KEY_LAST_CONFIG)
-                .apply()
-            runCatching { XrayEngine.stop() }
+            synchronized(commandGeneration) {
+                if (expectedGeneration == null || expectedGeneration == commandGeneration.get()) {
+                    getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit()
+                        .remove(KEY_LAST_CONFIG)
+                        .apply()
+                }
+            }
+            val stopError = runCatching { XrayEngine.stop() }.exceptionOrNull()
+            if (stopError != null) {
+                DiagnosticsLog.error("VPN_SERVICE", "Xray did not confirm shutdown", stopError)
+                Log.e("OnPulse-VPN", "Xray did not confirm shutdown", stopError)
+            }
             XrayEngine.detachService(this)
             engineStarted = false
             runCatching { tun?.close() }
             tun = null
-            VpnStatus.update("VPN отключён", false)
+            // A failed native stop must keep the engine locked. Otherwise the UI
+            // can launch a probe batch while the previous Xray is still alive,
+            // which makes every server look dead on the next scan.
+            VpnStatus.setEngineBusy(stopError != null)
+            DiagnosticsLog.info("VPN_SERVICE", "Stop completed; confirmed=${stopError == null}")
+            VpnStatus.update(
+                if (stopError == null) "VPN отключён"
+                else "Ошибка остановки Xray: ${stopError.message ?: "процесс не подтвердил остановку"}. Повторное подключение и проверка заблокированы.",
+                false
+            )
             stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (startId != null) stopSelfResult(startId) else stopSelf()
+            }
         }
     }
 

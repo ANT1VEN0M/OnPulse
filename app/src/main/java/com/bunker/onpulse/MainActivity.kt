@@ -22,6 +22,7 @@ import androidx.core.content.ContextCompat
 import com.bunker.onpulse.vpn.OnPulseVpnService
 import com.bunker.onpulse.vpn.VpnStatus
 import com.bunker.onpulse.vpn.ServerTester
+import com.bunker.onpulse.vpn.XrayEngine
 import com.bunker.onpulse.vpn.ServerTestResult
 import com.bunker.onpulse.vpn.ServiceCheckTarget
 import androidx.core.view.WindowCompat
@@ -86,7 +87,7 @@ private fun formatTrafficBytes(bytes: Long): String {
 
 private data class SplitTunnelApp(val packageName: String, val label: String)
 
-private data class PulseTheme(
+data class PulseTheme(
     val name: String,
     val background: Color,
     val surface: Color,
@@ -286,6 +287,7 @@ class MainActivity : ComponentActivity() {
     private var trafficRxBase = -1L
     private var trafficTxBase = -1L
     private val trafficHandler = Handler(Looper.getMainLooper())
+    private var trafficTickerActive = false
     private val trafficTicker = object : Runnable {
         override fun run() {
             val rx = TrafficStats.getUidRxBytes(Process.myUid())
@@ -298,7 +300,7 @@ class MainActivity : ComponentActivity() {
                 trafficRxBase = -1L; trafficTxBase = -1L
                 trafficRxText = "0 B"; trafficTxText = "0 B"
             }
-            trafficHandler.postDelayed(this, 1000)
+            if (trafficTickerActive) trafficHandler.postDelayed(this, 3000)
         }
     }
     private var pendingConfig: String? = null
@@ -313,6 +315,7 @@ class MainActivity : ComponentActivity() {
     private var customAccentHex by mutableStateOf("#E0444E")
     private var wallpaperUri by mutableStateOf<Uri?>(null)
     private var subscriptionUrls by mutableStateOf<List<String>>(emptyList())
+    private var disabledSubscriptionUrls by mutableStateOf<Set<String>>(emptySet())
     private var isLoadingSubscription by mutableStateOf(false)
     private var speedTestRunning by mutableStateOf(false)
     private var speedTestStatus by mutableStateOf("Тест скорости доступен после подключения")
@@ -371,13 +374,18 @@ class MainActivity : ComponentActivity() {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
+        DiagnosticsLog.initialize(this)
+        DiagnosticsLog.info("APP", "MainActivity onCreate")
         permissionGranted = VpnService.prepare(this) == null
         autoMode = getSharedPreferences("onpulse_ui", MODE_PRIVATE).getBoolean("auto_mode", true)
-        readPreviousProcessExit()?.let { VpnStatus.update(it, false) }
+        readPreviousProcessExit()?.let {
+            DiagnosticsLog.warn("CRASH", "Previous process exit detected: $it")
+            VpnStatus.update(it, false)
+        }
         // Start a filtered reader for this process before the user retries VPN.
         // The previous run's file is consumed by readPreviousProcessExit first.
         CrashLogCollector.start(this)
-        crashReportAvailable = getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE).contains("last_crash_report")
+        crashReportAvailable = true
         importedServers = ServerConfigStore.load(getSharedPreferences("onpulse_ui", MODE_PRIVATE))
         selectedServerId = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
             .getString("selected_server_id", importedServers.firstOrNull()?.id)
@@ -389,16 +397,17 @@ class MainActivity : ComponentActivity() {
         splitTunnelMode = prefs.getString("split_tunnel_mode", "all") ?: "all"
         splitTunnelPackages = prefs.getStringSet("split_tunnel_packages", emptySet())?.toSet().orEmpty()
         probeUrl = prefs.getString("server_probe_url", "https://www.gstatic.com/generate_204") ?: "https://www.gstatic.com/generate_204"
-        installedLauncherApps = packageManager.queryIntentActivities(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
-        ).mapNotNull { resolve ->
+        installedLauncherApps = packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).mapNotNull { resolve ->
             val info = resolve.activityInfo?.applicationInfo ?: return@mapNotNull null
-            if (info.packageName == packageName) null
-            else SplitTunnelApp(info.packageName, info.loadLabel(packageManager).toString())
+            if (info.packageName == packageName) null else SplitTunnelApp(info.packageName, info.loadLabel(packageManager).toString())
         }.distinctBy { it.packageName }.sortedBy { it.label.lowercase() }
         val savedSubscriptionUrls = prefs.getStringSet("subscription_urls", emptySet())?.toList().orEmpty()
-        subscriptionUrls = (savedSubscriptionUrls + BUNKER_MIX_URL).distinct()
-        prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet()).apply()
+        val subscriptionsInitialized = prefs.getBoolean("subscriptions_initialized", false)
+        // Seed Bunker MIX only on first launch; removed subscriptions stay removed.
+        subscriptionUrls = if (subscriptionsInitialized) savedSubscriptionUrls else (savedSubscriptionUrls + BUNKER_MIX_URL).distinct()
+        disabledSubscriptionUrls = prefs.getStringSet("disabled_subscription_urls", emptySet())?.toSet().orEmpty()
+        prefs.edit().putStringSet("subscription_urls", subscriptionUrls.toSet())
+            .putBoolean("subscriptions_initialized", true).apply()
         setContent {
             val runtimeMessage by VpnStatus.message.collectAsState()
             val connected by VpnStatus.connected.collectAsState()
@@ -445,8 +454,7 @@ class MainActivity : ComponentActivity() {
                 onSplitTunnelChange = { mode, packages ->
                     splitTunnelMode = mode
                     splitTunnelPackages = packages
-                    prefs.edit().putString("split_tunnel_mode", mode)
-                        .putStringSet("split_tunnel_packages", packages.toSet()).apply()
+                    prefs.edit().putString("split_tunnel_mode", mode).putStringSet("split_tunnel_packages", packages.toSet()).apply()
                 },
                 probeUrl = probeUrl,
                 onProbeUrlChange = { value ->
@@ -455,6 +463,8 @@ class MainActivity : ComponentActivity() {
                     testResults = emptyMap()
                 },
                 subscriptionCount = subscriptionUrls.size,
+                subscriptionUrls = subscriptionUrls,
+                disabledSubscriptionUrls = disabledSubscriptionUrls,
                 isLoadingSubscription = isLoadingSubscription,
                 speedTestRunning = speedTestRunning,
                 speedTestStatus = speedTestStatus,
@@ -470,6 +480,8 @@ class MainActivity : ComponentActivity() {
                 onImport = ::pickConfigFile,
                 onAddSubscription = ::addSubscription,
                 onRefreshSubscriptions = ::refreshSubscriptions,
+                onToggleSubscription = ::toggleSubscription,
+                onRemoveSubscription = ::removeSubscription,
                 onDeleteUnavailable = ::deleteUnavailable,
                 onRunSpeedTest = ::runSpeedTest,
                 autoMode = autoMode,
@@ -485,10 +497,23 @@ class MainActivity : ComponentActivity() {
         }
         // Refresh all saved feeds on every launch; stale nodes remain if the network is unavailable.
         window.decorView.post { refreshSubscriptions() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        trafficTickerActive = true
+        trafficHandler.removeCallbacks(trafficTicker)
         trafficHandler.post(trafficTicker)
     }
 
+    override fun onStop() {
+        trafficTickerActive = false
+        trafficHandler.removeCallbacks(trafficTicker)
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        trafficTickerActive = false
         trafficHandler.removeCallbacks(trafficTicker)
         super.onDestroy()
     }
@@ -500,10 +525,12 @@ class MainActivity : ComponentActivity() {
      */
     private fun copyCrashReport() {
         val prefs = getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE)
-        val report = prefs.getString("last_crash_report", "Диагностика не найдена").orEmpty()
+        val crash = prefs.getString("last_crash_report", "").orEmpty()
+        val report = DiagnosticsLog.export(this, crash, CrashLogCollector.readPrevious(this))
         val clipboard = getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(ClipData.newPlainText("OnPulse crash report", report))
-        VpnStatus.update("Диагностика сбоя скопирована. Вставь её сюда.", false)
+        clipboard.setPrimaryClip(ClipData.newPlainText("OnPulse diagnostics", report))
+        DiagnosticsLog.info("DIAGNOSTICS", "Full diagnostic report copied to clipboard (${report.length} chars)")
+        VpnStatus.update("Логи скопированы. Теперь просто вставь их сюда в чат.", false)
     }
 
     private fun readPreviousProcessExit(): String? {
@@ -637,8 +664,10 @@ class MainActivity : ComponentActivity() {
                         val before = importedServers.size
                         saveServers((importedServers + parsed).distinctBy { it.raw })
                         subscriptionUrls = (subscriptionUrls + url).distinct()
+                        disabledSubscriptionUrls = disabledSubscriptionUrls - url
                         getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
-                            .putStringSet("subscription_urls", subscriptionUrls.toSet()).apply()
+                            .putStringSet("subscription_urls", subscriptionUrls.toSet())
+                            .putStringSet("disabled_subscription_urls", disabledSubscriptionUrls).apply()
                         importMessage = "Подписка добавлена: +${importedServers.size - before} серверов. Всего: ${importedServers.size}."
                     }
                     isLoadingSubscription = false
@@ -652,8 +681,41 @@ class MainActivity : ComponentActivity() {
         }.start()
     }
 
+    private fun toggleSubscription(url: String) {
+        disabledSubscriptionUrls = if (url in disabledSubscriptionUrls) disabledSubscriptionUrls - url else disabledSubscriptionUrls + url
+        getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
+            .putStringSet("disabled_subscription_urls", disabledSubscriptionUrls).apply()
+        testResults = testResults.filterKeys { id -> importedServers.firstOrNull { it.id == id }?.subscriptionId != url }
+        importMessage = if (url in disabledSubscriptionUrls) "Подписка отключена: её серверы исключены из проверки и авто-выбора." else "Подписка включена."
+    }
+
+    private fun removeSubscription(url: String) {
+        if (VpnStatus.connected.value) {
+            importMessage = "Отключи VPN перед удалением подписки."
+            return
+        }
+        subscriptionUrls = subscriptionUrls.filterNot { it == url }
+        disabledSubscriptionUrls = disabledSubscriptionUrls - url
+        getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit()
+            .putStringSet("subscription_urls", subscriptionUrls.toSet())
+            .putStringSet("disabled_subscription_urls", disabledSubscriptionUrls).apply()
+        val removedIds = importedServers.filter { it.subscriptionId == url }.map { it.id }.toSet()
+        val selectedServerWasRemoved = selectedServerId?.let { it in removedIds } == true
+        val remainingServers = importedServers.filterNot { it.subscriptionId == url }
+        saveServers(remainingServers)
+        testResults = testResults.filterKeys { it !in removedIds }
+        if (selectedServerWasRemoved) {
+            selectedServerId = remainingServers.firstOrNull()?.id
+            getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().apply {
+                if (selectedServerId == null) remove("selected_server_id")
+                else putString("selected_server_id", selectedServerId)
+            }.apply()
+        }
+        importMessage = "Подписка удалена вместе с её серверами."
+    }
+
     private fun refreshSubscriptions() {
-        val urls = subscriptionUrls.toList()
+        val urls = subscriptionUrls.filterNot { it in disabledSubscriptionUrls }
         if (urls.isEmpty() || isLoadingSubscription) return
         isLoadingSubscription = true
         Thread {
@@ -760,26 +822,41 @@ class MainActivity : ComponentActivity() {
     private fun runAutoSelection() = runServerCheck(autoConnect = true)
 
     private fun runServerCheck(autoConnect: Boolean) {
+        DiagnosticsLog.info("SERVER_CHECK", "Requested; autoConnect=$autoConnect connected=${VpnStatus.connected.value} engineBusy=${VpnStatus.engineBusy.value} serverCount=${importedServers.size}")
+        if (VpnStatus.engineBusy.value) {
+            DiagnosticsLog.warn("SERVER_CHECK", "Rejected: engine busy")
+            VpnStatus.update("Xray ещё запускается или не подтвердил остановку. Проверка заблокирована, чтобы не пометить все серверы мёртвыми.", false)
+            return
+        }
         // ServerTester starts and stops its own libXray batch instance.
         // Never run it over the live VPN engine: that would terminate the user's tunnel.
         if (VpnStatus.connected.value) {
+            DiagnosticsLog.warn("SERVER_CHECK", "Rejected: VPN is connected")
             VpnStatus.update("Сначала отключи VPN — проверка серверов временно использует отдельный Xray-процесс.", true)
             return
         }
         if (isTestingServers) return
-        val candidates = importedServers.toList()
+        val candidates = importedServers.filter { it.subscriptionId == null || it.subscriptionId !in disabledSubscriptionUrls }
         val configuredProbe = ServiceCheckTarget("Пинг", probeUrl, enabled = true, custom = true)
-        val selectedTargets = (serviceTargets.filter { it.enabled } + configuredProbe)
-            .distinctBy { it.url.trim().lowercase() }
+        val selectedTargets = (serviceTargets.filter { it.enabled } + configuredProbe).distinctBy { it.url.trim().lowercase() }
+        if (selectedTargets.isEmpty()) {
+            VpnStatus.update("Выбери хотя бы один сервис в разделе «Ещё → Сервисы проверки»", false)
+            return
+        }
         if (candidates.isEmpty()) {
             VpnStatus.update("Нет импортированных серверов", false)
             return
         }
         isTestingServers = true
+        DiagnosticsLog.info("SERVER_CHECK", "Starting scan: candidates=${candidates.size}, targets=${selectedTargets.size}, autoConnect=$autoConnect")
+        // The probe batch owns the process-wide libXray instance just like a live VPN session.
+        // Lock it before leaving the UI thread so START cannot race the scan.
+        VpnStatus.setEngineBusy(true)
         Thread {
             try {
                 VpnStatus.update("Проверка серверов: 0/${candidates.size}", false)
-                runOnUiThread { testResults = emptyMap() }
+                // Keep the last known-good results until the new batch has
+                // completed successfully. Infrastructure failures must not erase them.
                 val passed = ServerTester.testAll(
                     candidates,
                     targets = selectedTargets,
@@ -788,6 +865,13 @@ class MainActivity : ComponentActivity() {
                         runOnUiThread { testResults = testResults + (result.server.id to result) }
                     }
                 )
+                // ServerTester returns only after its probe Xray has been stopped.
+                // Verify native state before releasing the shared engine lock.
+                check(runCatching { !XrayEngine.isRunning() }.getOrDefault(false)) {
+                    "Проверочный Xray не подтвердил остановку. Новая проверка и подключение заблокированы."
+                }
+                VpnStatus.setEngineBusy(false)
+                DiagnosticsLog.info("SERVER_CHECK", "Completed successfully: results=${passed.size}, alive=${passed.count { it.passed }}")
                 runOnUiThread { testResults = passed.associateBy { it.server.id } }
                 val preferred = selectedServerId?.let { id -> passed.firstOrNull { it.server.id == id && it.passed } }
                 // Auto mode always picks the fastest passing server; manual mode keeps the user's selection.
@@ -810,9 +894,14 @@ class MainActivity : ComponentActivity() {
                     VpnStatus.update("Проверка завершена. Живых серверов: ${passed.count { it.passed }}. Выбранный сервер сохранён — нажми Пуск, если он прошёл проверку.", false)
                 }
             } catch (error: Throwable) {
+                DiagnosticsLog.error("SERVER_CHECK", "Scan failed; checking native engine state", error)
+                // Keep the lock if libXray is still running or its state cannot be read.
+                val nativeStillRunning = runCatching { XrayEngine.isRunning() }.getOrDefault(true)
+                VpnStatus.setEngineBusy(nativeStillRunning)
+                DiagnosticsLog.warn("SERVER_CHECK", "Failure cleanup state: nativeStillRunning=$nativeStillRunning")
                 VpnStatus.update("Ошибка проверки: ${error.message ?: "неизвестная ошибка"}", false)
             } finally {
-                isTestingServers = false
+                runOnUiThread { isTestingServers = false }
             }
         }.start()
     }
@@ -843,6 +932,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startVpn(raw: String) {
+        DiagnosticsLog.info("VPN", "Start requested from MainActivity")
         val intent = Intent(this, OnPulseVpnService::class.java)
             .setAction(OnPulseVpnService.ACTION_START)
             .putExtra(OnPulseVpnService.EXTRA_CONFIG, raw)
@@ -850,6 +940,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopVpn() {
+        DiagnosticsLog.info("VPN", "Stop requested from MainActivity")
         val intent = Intent(this, OnPulseVpnService::class.java).setAction(OnPulseVpnService.ACTION_STOP)
         startService(intent)
     }
@@ -887,6 +978,8 @@ private fun OnPulseApp(
     probeUrl: String,
     onProbeUrlChange: (String) -> Unit,
     subscriptionCount: Int,
+    subscriptionUrls: List<String>,
+    disabledSubscriptionUrls: Set<String>,
     isLoadingSubscription: Boolean,
     speedTestRunning: Boolean,
     speedTestStatus: String,
@@ -896,6 +989,8 @@ private fun OnPulseApp(
     onImport: () -> Unit,
     onAddSubscription: (String, String) -> Unit,
     onRefreshSubscriptions: () -> Unit,
+    onToggleSubscription: (String) -> Unit,
+    onRemoveSubscription: (String) -> Unit,
     onDeleteUnavailable: () -> Unit,
     onRunSpeedTest: () -> Unit,
     onRunServerCheck: () -> Unit,
@@ -980,7 +1075,7 @@ private fun OnPulseApp(
                         Text("OnPulse", color = theme.text, fontSize = 29.sp, fontWeight = FontWeight.Light)
                         Text("BUNKER NETWORK", color = theme.accent, fontSize = 10.sp, letterSpacing = 3.sp)
                     }
-                    TextButton(onClick = { onTabSelected(3) }, contentPadding = PaddingValues(8.dp)) {
+                    TextButton(onClick = { onTabSelected(4) }, contentPadding = PaddingValues(8.dp)) {
                         DepthIcon("settings", theme.accent, Modifier.size(38.dp))
                     }
                 }
@@ -1000,12 +1095,13 @@ private fun OnPulseApp(
                         label = "onpulse-screen-transition"
                     ) { tab ->
                         if (tab == 1) {
-                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
+                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, subscriptionUrls, disabledSubscriptionUrls, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onToggleSubscription, onRemoveSubscription, onDeleteUnavailable, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
                         } else {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 when (tab) {
                                     0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], serviceTargets, crashReportAvailable, onCopyCrashReport, onVpnAction)
-                                    2 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
+                                    2 -> RoutingPanel(theme, splitTunnelMode, splitTunnelPackages, installedLauncherApps, onSplitTunnelChange, probeUrl, onProbeUrlChange)
+                                    3 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
                                     else -> {
                                         ThemePanel(
                                             theme = theme,
@@ -1018,11 +1114,8 @@ private fun OnPulseApp(
                                             onResetWallpaper = onResetWallpaper
                                         )
                                         Spacer(Modifier.height(26.dp))
-                                        SplitTunnelPanel(theme, splitTunnelMode, splitTunnelPackages, installedLauncherApps, onSplitTunnelChange)
-                                        Spacer(Modifier.height(22.dp))
-                                        ProbeTargetPanel(theme, probeUrl, onProbeUrlChange)
-                                        Spacer(Modifier.height(22.dp))
                                         ServiceChecksPanel(theme, serviceTargets, onServiceTargetsChange)
+                                        UpdatePanel(theme)
                                     }
                                 }
                                 Spacer(Modifier.height(20.dp))
@@ -1038,7 +1131,7 @@ private fun OnPulseApp(
                         .padding(vertical = 12.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
-                    listOf("home" to "Главная", "servers" to "Серверы", "stats" to "Статистика", "settings" to "Ещё").forEachIndexed { index, pair ->
+                    listOf("home" to "Главная", "servers" to "Серверы", "route" to "Маршрут", "stats" to "Спидтест", "settings" to "Настройки").forEachIndexed { index, pair ->
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.weight(1f)
@@ -1151,19 +1244,7 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             Spacer(Modifier.width(10.dp))
             Switch(checked = autoMode, onCheckedChange = onAutoModeChange)
         }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("↓ ЗАГРУЗКА" to trafficDownload, "↑ ОТДАЧА" to trafficUpload).forEach { (label, value) ->
-                Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).background(theme.surface).padding(14.dp)) {
-                    Text(label, color = theme.muted, fontSize = 9.sp, letterSpacing = 0.8.sp)
-                    Spacer(Modifier.height(5.dp))
-                    Text(value, color = theme.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        Text("ЗАЩИЩЁННОЕ СОЕДИНЕНИЕ", color = theme.muted, fontSize = 10.sp, letterSpacing = 2.sp)
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                 .background(theme.surface.copy(alpha = 0.9f))
@@ -1173,52 +1254,21 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
         ) {
             DepthIcon("pulse", theme.accent, Modifier.size(42.dp))
             Spacer(Modifier.width(14.dp))
-            Text(message, color = theme.muted, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            Text("›", color = theme.muted, fontSize = 28.sp)
+            Text(
+                message,
+                color = if (message.startsWith("Ошибка") || message.contains("no validation", ignoreCase = true))
+                    Color(0xFFFF737B) else theme.muted,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
+                modifier = Modifier.weight(1f)
+            )
         }
         if (crashReportAvailable) {
             Spacer(Modifier.height(10.dp))
             OutlinedButton(onClick = onCopyCrashReport, modifier = Modifier.fillMaxWidth()) {
-                Text("СКОПИРОВАТЬ ДИАГНОСТИКУ СБОЯ", color = theme.accent, fontSize = 11.sp)
+                Text("СКОПИРОВАТЬ ЛОГИ ДИАГНОСТИКИ", color = theme.accent, fontSize = 11.sp)
             }
         }
-        if (testResult != null) {
-            Spacer(Modifier.height(18.dp))
-            Text("ДОСТУП К СЕРВИСАМ", color = theme.muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
-            Spacer(Modifier.height(8.dp))
-            serviceTargets.filter { it.enabled }.chunked(4).forEach { rowTargets ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    rowTargets.forEach { target ->
-                        val state = testResult.serviceResults[target.name]
-                        val stateColor = when (state) {
-                            true -> Color(0xFF3FA879)
-                            false -> theme.accent
-                            null -> theme.muted.copy(alpha = 0.55f)
-                        }
-                        Column(
-                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
-                                .background(theme.surface.copy(alpha = 0.92f))
-                                .border(1.dp, stateColor.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                                .padding(vertical = 9.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(when (state) { true -> "✓"; false -> "×"; null -> "·" }, color = stateColor, fontSize = 15.sp)
-                            Text(target.name, color = theme.text, fontSize = 9.sp, maxLines = 1)
-                        }
-                    }
-                    repeat(4 - rowTargets.size) { Spacer(Modifier.weight(1f)) }
-                }
-                Spacer(Modifier.height(6.dp))
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-        Text(
-            if (connected) "Нажми на круг, чтобы отключиться."
-            else "Нажми на круг: тест серверов и автоматическое подключение.",
-            color = theme.muted,
-            fontSize = 11.sp,
-            lineHeight = 17.sp
-        )
     }
 }
 
@@ -1309,11 +1359,15 @@ private fun ServersPanel(
     testResults: Map<String, ServerTestResult>,
     serviceTargets: List<ServiceCheckTarget>,
     subscriptionCount: Int,
+    subscriptionUrls: List<String>,
+    disabledSubscriptionUrls: Set<String>,
     isLoadingSubscription: Boolean,
     importMessage: String?,
     onImport: () -> Unit,
     onAddSubscription: (String, String) -> Unit,
     onRefreshSubscriptions: () -> Unit,
+    onToggleSubscription: (String) -> Unit,
+    onRemoveSubscription: (String) -> Unit,
     onDeleteUnavailable: () -> Unit,
     onRunServerCheck: () -> Unit,
     onConnectSelected: () -> Unit,
@@ -1321,6 +1375,8 @@ private fun ServersPanel(
 ) {
     var subscriptionUrl by remember { mutableStateOf("") }
     var subscriptionName by remember { mutableStateOf("") }
+    var pendingSubscriptionRemoval by remember { mutableStateOf<String?>(null) }
+    var subscriptionsExpanded by remember { mutableStateOf(false) }
     var serverSearch by remember { mutableStateOf("") }
     var serverFilter by remember { mutableStateOf("Все") }
     val visibleServers = servers.filter { server ->
@@ -1338,6 +1394,21 @@ private fun ServersPanel(
     val groupedServers = visibleServers.groupBy { it.subscriptionId ?: "__local__" }
         .toSortedMap(compareBy<String> { when (it) { BUNKER_MIX_URL -> 0; "__local__" -> 2; else -> 1 } }.thenBy { it })
     var expandedGroups by remember(groupedServers.keys.toList()) { mutableStateOf(groupedServers.keys.toSet()) }
+    pendingSubscriptionRemoval?.let { url ->
+        val displayName = servers.firstOrNull { it.subscriptionId == url }?.subscriptionName
+            ?: if (url == BUNKER_MIX_URL) "Бункер MIX" else runCatching { URL(url).host }.getOrDefault("Подписка")
+        AlertDialog(
+            onDismissRequest = { pendingSubscriptionRemoval = null },
+            title = { Text("Удалить подписку?") },
+            text = { Text("$displayName и все её серверы будут удалены с устройства. Это не отменяет подписку у провайдера.") },
+            confirmButton = {
+                TextButton(onClick = { onRemoveSubscription(url); pendingSubscriptionRemoval = null }) {
+                    Text("УДАЛИТЬ", color = theme.accent)
+                }
+            },
+            dismissButton = { TextButton(onClick = { pendingSubscriptionRemoval = null }) { Text("ОТМЕНА") } }
+        )
+    }
     LazyColumn(
         modifier = modifier,
         contentPadding = PaddingValues(top = 30.dp, bottom = 20.dp),
@@ -1396,16 +1467,48 @@ private fun ServersPanel(
                     .border(1.dp, theme.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
                     .padding(14.dp)
             ) {
-                Text("ПОДПИСКИ · $subscriptionCount", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(theme.background.copy(alpha = 0.75f)).padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    DepthIcon("globe", theme.accent, Modifier.size(25.dp))
-                    Spacer(Modifier.width(9.dp))
+                Row(
+                    Modifier.fillMaxWidth().clickable { subscriptionsExpanded = !subscriptionsExpanded },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Column(Modifier.weight(1f)) {
-                        Text("🔀 БУНКЕР MIX", color = theme.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Встроенная подписка · обновляется вместе с остальными", color = theme.muted, fontSize = 9.sp)
+                        Text("ПОДПИСКИ · $subscriptionCount", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
+                        Text(
+                            if (subscriptionsExpanded) "Свернуть управление" else "Управление источниками",
+                            color = theme.muted, fontSize = 9.sp
+                        )
                     }
-                    Text("AUTO", color = Color(0xFF3FA879), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                    Text(if (subscriptionsExpanded) "−" else "+", color = theme.accent, fontSize = 22.sp)
+                }
+                if (subscriptionsExpanded) {
+                Spacer(Modifier.height(6.dp))
+                if (subscriptionUrls.isEmpty()) {
+                    Text("Подписок пока нет.", color = theme.muted, fontSize = 11.sp)
+                }
+                subscriptionUrls.forEach { url ->
+                    val displayName = servers.firstOrNull { it.subscriptionId == url }?.subscriptionName
+                        ?: if (url == BUNKER_MIX_URL) "🔀 Бункер MIX" else runCatching { URL(url).host }.getOrDefault("Подписка")
+                    val disabled = url in disabledSubscriptionUrls
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                            .background(theme.background.copy(alpha = 0.75f)).padding(horizontal = 9.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        DepthIcon("globe", if (disabled) theme.muted else theme.accent, Modifier.size(27.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(displayName, color = theme.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                            Text(if (disabled) "ОТКЛЮЧЕНА · не участвует в авто-выборе" else "АКТИВНА · ${servers.count { it.subscriptionId == url }} серверов",
+                                color = if (disabled) theme.muted else Color(0xFF3FA879), fontSize = 8.sp, maxLines = 2)
+                        }
+                        TextButton(onClick = { onToggleSubscription(url) }, enabled = !isLoadingSubscription, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                            Text(if (disabled) "ВКЛ" else "ВЫКЛ", color = theme.accent, fontSize = 9.sp)
+                        }
+                        TextButton(onClick = { pendingSubscriptionRemoval = url }, enabled = !isLoadingSubscription, contentPadding = PaddingValues(horizontal = 5.dp)) {
+                            Text("УДАЛИТЬ", color = theme.accent, fontSize = 9.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
                 }
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
@@ -1440,6 +1543,7 @@ private fun ServersPanel(
                             Text("ОБНОВИТЬ")
                         }
                     }
+                }
                 }
             }
         }
@@ -1557,6 +1661,131 @@ private fun ServersPanel(
     }
 }
 
+@Composable
+private fun ServiceChecksPanel(
+    theme: PulseTheme,
+    targets: List<ServiceCheckTarget>,
+    onTargetsChange: (List<ServiceCheckTarget>) -> Unit
+) {
+    var customName by remember { mutableStateOf("") }
+    var customUrl by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    Column(Modifier.fillMaxWidth()) {
+        Text("СЕРВИСЫ ПРОВЕРКИ", color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
+        Spacer(Modifier.height(7.dp))
+        Text("Отметь сайты, которые должны открываться через VPN. Сервер пройдёт проверку, только если ответили все выбранные сервисы.", color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Spacer(Modifier.height(14.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("ВКЛЮЧЕНО: ${targets.count { it.enabled }} ИЗ ${targets.size}", color = theme.accent, fontSize = 10.sp, letterSpacing = 1.sp)
+            TextButton(onClick = { onTargetsChange(targets.map { it.copy(enabled = true) }) }) {
+                Text("ВЫБРАТЬ ВСЁ", color = theme.accent, fontSize = 10.sp)
+            }
+        }
+        fun applyPreset(names: Set<String>) {
+            onTargetsChange(targets.map { target ->
+                if (target.custom) target else target.copy(enabled = target.name in names)
+            })
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { applyPreset(setOf("Telegram", "YouTube", "ChatGPT", "Gemini")) }, modifier = Modifier.weight(1f)) { Text("БАЗОВЫЕ", fontSize = 9.sp, color = theme.accent) }
+                TextButton(onClick = { applyPreset(setOf("Яндекс Маркет", "Ozon", "Wildberries", "Avito", "Мегамаркет", "DNS", "AliExpress")) }, modifier = Modifier.weight(1f)) { Text("МАГАЗИНЫ", fontSize = 9.sp, color = theme.accent) }
+                TextButton(onClick = { applyPreset(setOf("ВКонтакте", "VK Видео", "TikTok", "Instagram", "Facebook", "X", "Reddit")) }, modifier = Modifier.weight(1f)) { Text("СОЦСЕТИ", fontSize = 9.sp, color = theme.accent) }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                TextButton(onClick = { applyPreset(setOf("YouTube", "VK Видео", "Netflix", "Spotify", "Twitch", "RuTube")) }, modifier = Modifier.weight(1f)) { Text("ВИДЕО / МУЗЫКА", fontSize = 9.sp, color = theme.accent) }
+                TextButton(onClick = { onTargetsChange(targets.map { it.copy(enabled = false) }) }, modifier = Modifier.weight(1f)) { Text("ОТКЛЮЧИТЬ ВСЁ", fontSize = 9.sp, color = theme.muted) }
+            }
+        }
+        targets.forEach { target ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(theme.surface.copy(alpha = 0.96f))
+                    .border(1.dp, theme.muted.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(target.name, color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(target.url, color = theme.muted, fontSize = 9.sp, maxLines = 1)
+                }
+                if (target.custom) {
+                    TextButton(onClick = { onTargetsChange(targets.filterNot { it == target }) }) {
+                        Text("УДАЛИТЬ", color = theme.accent, fontSize = 9.sp)
+                    }
+                }
+                Switch(
+                    checked = target.enabled,
+                    onCheckedChange = { enabled ->
+                        onTargetsChange(targets.map { if (it == target) it.copy(enabled = enabled) else it })
+                    }
+                )
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("ДОБАВИТЬ СВОЙ САЙТ", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
+        Spacer(Modifier.height(7.dp))
+        OutlinedTextField(
+            value = customName,
+            onValueChange = { customName = it; error = null },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Название") },
+            placeholder = { Text("Например, мой сервис") }
+        )
+        Spacer(Modifier.height(7.dp))
+        OutlinedTextField(
+            value = customUrl,
+            onValueChange = { customUrl = it; error = null },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("HTTPS-адрес") },
+            placeholder = { Text("https://example.com/") }
+        )
+        if (error != null) {
+            Spacer(Modifier.height(5.dp))
+            Text(error.orEmpty(), color = theme.accent, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Button(
+            onClick = {
+                val name = customName.trim()
+                val url = customUrl.trim()
+                val parsed = runCatching { URL(url) }.getOrNull()
+                when {
+                    name.isBlank() || name.length > 32 -> error = "Укажи название до 32 символов."
+                    parsed == null || parsed.protocol != "https" || parsed.host.isBlank() -> error = "Нужна корректная HTTPS-ссылка."
+                    targets.any { it.name.equals(name, true) || it.url.equals(url, true) } -> error = "Такой сервис уже добавлен."
+                    targets.count { it.custom } >= 30 -> error = "Можно добавить не более 30 собственных сервисов."
+                    else -> {
+                        onTargetsChange(targets + ServiceCheckTarget(name, url, enabled = true, custom = true))
+                        customName = ""
+                        customUrl = ""
+                        error = null
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))
+        ) { Text("ДОБАВИТЬ СЕРВИС", color = accentContentColor(theme.accent)) }
+        Spacer(Modifier.height(6.dp))
+        Text("Проверка отправляет HTTP GET-запрос через тестируемый сервер. Ответы 2xx–4xx считаются доступностью сайта: например, защита сайта может вернуть 403, но соединение с ним работает.", color = theme.muted, fontSize = 10.sp, lineHeight = 15.sp)
+    }
+}
+
+@Composable
+private fun RoutingPanel(theme: PulseTheme, mode: String, selectedPackages: Set<String>, apps: List<SplitTunnelApp>, onModeChange: (String, Set<String>) -> Unit, probeUrl: String, onProbeUrlChange: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 24.dp)) {
+        Text("МАРШРУТИЗАЦИЯ", color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
+        Text("Какие приложения направлять через VPN.", color = theme.muted, fontSize = 12.sp)
+        Spacer(Modifier.height(18.dp))
+        SplitTunnelPanel(theme, mode, selectedPackages, apps, onModeChange)
+        Spacer(Modifier.height(24.dp))
+        ProbeTargetPanel(theme, probeUrl, onProbeUrlChange)
+    }
+}
 
 @Composable
 private fun SplitTunnelPanel(
@@ -1712,120 +1941,6 @@ private fun ProbeTargetPanel(
 
 
 @Composable
-private fun ServiceChecksPanel(
-    theme: PulseTheme,
-    targets: List<ServiceCheckTarget>,
-    onTargetsChange: (List<ServiceCheckTarget>) -> Unit
-) {
-    var customName by remember { mutableStateOf("") }
-    var customUrl by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    Column(Modifier.fillMaxWidth()) {
-        Text("СЕРВИСЫ ПРОВЕРКИ", color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
-        Spacer(Modifier.height(7.dp))
-        Text("Отметь сайты, которые должны открываться через VPN. Сервер пройдёт проверку, только если ответили все выбранные сервисы.", color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
-        Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("ВКЛЮЧЕНО: ${targets.count { it.enabled }} ИЗ ${targets.size}", color = theme.accent, fontSize = 10.sp, letterSpacing = 1.sp)
-            TextButton(onClick = { onTargetsChange(targets.map { it.copy(enabled = true) }) }) {
-                Text("ВЫБРАТЬ ВСЁ", color = theme.accent, fontSize = 10.sp)
-            }
-        }
-        fun applyPreset(names: Set<String>) {
-            onTargetsChange(targets.map { target ->
-                if (target.custom) target else target.copy(enabled = target.name in names)
-            })
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { applyPreset(setOf("Telegram", "YouTube", "ChatGPT", "Gemini")) }, modifier = Modifier.weight(1f)) { Text("БАЗОВЫЕ", fontSize = 9.sp, color = theme.accent) }
-                TextButton(onClick = { applyPreset(setOf("Яндекс Маркет", "Ozon", "Wildberries", "Avito", "Мегамаркет", "DNS", "AliExpress")) }, modifier = Modifier.weight(1f)) { Text("МАГАЗИНЫ", fontSize = 9.sp, color = theme.accent) }
-                TextButton(onClick = { applyPreset(setOf("ВКонтакте", "VK Видео", "TikTok", "Instagram", "Facebook", "X", "Reddit")) }, modifier = Modifier.weight(1f)) { Text("СОЦСЕТИ", fontSize = 9.sp, color = theme.accent) }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                TextButton(onClick = { applyPreset(setOf("YouTube", "VK Видео", "Netflix", "Spotify", "Twitch", "RuTube")) }, modifier = Modifier.weight(1f)) { Text("ВИДЕО / МУЗЫКА", fontSize = 9.sp, color = theme.accent) }
-                TextButton(onClick = { onTargetsChange(targets.map { it.copy(enabled = false) }) }, modifier = Modifier.weight(1f)) { Text("ОТКЛЮЧИТЬ ВСЁ", fontSize = 9.sp, color = theme.muted) }
-            }
-        }
-        targets.forEach { target ->
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(theme.surface.copy(alpha = 0.96f))
-                    .border(1.dp, theme.muted.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(target.name, color = theme.text, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Text(target.url, color = theme.muted, fontSize = 9.sp, maxLines = 1)
-                }
-                if (target.custom) {
-                    TextButton(onClick = { onTargetsChange(targets.filterNot { it == target }) }) {
-                        Text("УДАЛИТЬ", color = theme.accent, fontSize = 9.sp)
-                    }
-                }
-                Switch(
-                    checked = target.enabled,
-                    onCheckedChange = { enabled ->
-                        onTargetsChange(targets.map { if (it == target) it.copy(enabled = enabled) else it })
-                    }
-                )
-            }
-        }
-        Spacer(Modifier.height(14.dp))
-        Text("ДОБАВИТЬ СВОЙ САЙТ", color = theme.text, fontSize = 12.sp, letterSpacing = 1.sp)
-        Spacer(Modifier.height(7.dp))
-        OutlinedTextField(
-            value = customName,
-            onValueChange = { customName = it; error = null },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            label = { Text("Название") },
-            placeholder = { Text("Например, мой сервис") }
-        )
-        Spacer(Modifier.height(7.dp))
-        OutlinedTextField(
-            value = customUrl,
-            onValueChange = { customUrl = it; error = null },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            label = { Text("HTTPS-адрес") },
-            placeholder = { Text("https://example.com/") }
-        )
-        if (error != null) {
-            Spacer(Modifier.height(5.dp))
-            Text(error.orEmpty(), color = theme.accent, fontSize = 11.sp)
-        }
-        Spacer(Modifier.height(8.dp))
-        Button(
-            onClick = {
-                val name = customName.trim()
-                val url = customUrl.trim()
-                val parsed = runCatching { URL(url) }.getOrNull()
-                when {
-                    name.isBlank() || name.length > 32 -> error = "Укажи название до 32 символов."
-                    parsed == null || parsed.protocol != "https" || parsed.host.isBlank() -> error = "Нужна корректная HTTPS-ссылка."
-                    targets.any { it.name.equals(name, true) || it.url.equals(url, true) } -> error = "Такой сервис уже добавлен."
-                    targets.count { it.custom } >= 30 -> error = "Можно добавить не более 30 собственных сервисов."
-                    else -> {
-                        onTargetsChange(targets + ServiceCheckTarget(name, url, enabled = true, custom = true))
-                        customName = ""
-                        customUrl = ""
-                        error = null
-                    }
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))
-        ) { Text("ДОБАВИТЬ СЕРВИС", color = accentContentColor(theme.accent)) }
-        Spacer(Modifier.height(6.dp))
-        Text("Проверка отправляет HTTP GET-запрос через тестируемый сервер. Ответы 2xx–4xx считаются доступностью сайта: например, защита сайта может вернуть 403, но соединение с ним работает.", color = theme.muted, fontSize = 10.sp, lineHeight = 15.sp)
-    }
-}
-
-@Composable
 private fun ThemePanel(
     theme: PulseTheme,
     selected: Int,
@@ -1881,7 +1996,7 @@ private fun ThemePanel(
             }
         )
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            listOf("#E0444E", "#FF7A3D", "#F2C94C", "#65C98A", "#36C9C0", "#55A9FF", "#8B7CFF", "#F06BCB", "#F4F4F5").forEach { hex ->
+            listOf("#E0444E", "#FF7A3D", "#F2C94C", "#65C98A", "#36C9C0", "#55A9FF", "#78A6A1", "#F06BCB", "#F4F4F5").forEach { hex ->
                 Box(
                     Modifier.weight(1f).aspectRatio(1f).clip(CircleShape)
                         .background(colorFromHex(hex, theme.accent))
@@ -1952,6 +2067,12 @@ private fun DepthIcon(glyph: String, accent: Color, modifier: Modifier = Modifie
                         drawCircle(accent, w * .045f, Offset(w * .25f, top + h * .11f))
                         line(w * .40f, top + h * .11f, w * .75f, top + h * .11f)
                     }
+                }
+                "route" -> {
+                    line(w * .12f, h * .50f, w * .88f, h * .50f)
+                    drawCircle(accent, w * .17f, Offset(w * .20f, h * .50f))
+                    drawCircle(c, w * .17f, Offset(w * .80f, h * .50f))
+                    line(w * .20f, h * .30f, w * .80f, h * .70f)
                 }
                 "stats" -> {
                     line(w * .12f, h * .88f, w * .90f, h * .88f)

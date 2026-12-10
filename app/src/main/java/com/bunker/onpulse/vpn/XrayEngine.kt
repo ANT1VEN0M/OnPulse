@@ -2,6 +2,7 @@ package com.bunker.onpulse.vpn
 
 import android.net.VpnService
 import android.util.Log
+import com.bunker.onpulse.DiagnosticsLog
 import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.reflect.InvocationHandler
@@ -24,6 +25,13 @@ internal object XrayEngine {
     private const val API_VERSION = 3
     private const val DNS_SERVER = "1.1.1.1:53"
 
+    // libXray exposes one process-wide native Xray instance. Every owner must
+    // hold this lock for its complete start -> use -> stop transaction.
+    internal val lifecycleLock = Any()
+
+    internal inline fun <T> withLifecycleLock(block: () -> T): T =
+        synchronized(lifecycleLock, block)
+
     private val libClass: Class<*> by lazy { Class.forName("libXray.LibXray") }
 
     // libXray/Xray-core keeps dialer controllers in a process-wide append-only
@@ -34,16 +42,25 @@ internal object XrayEngine {
     @Volatile private var socketController: Any? = null
 
     private fun invoke(method: String, payload: JSONObject = JSONObject()): JSONObject {
+        if (method != "getXrayState" && method != "convertShareLinksToXrayJson") {
+            DiagnosticsLog.info("XRAY_API", "invoke $method")
+        }
         val request = JSONObject()
             .put("apiVersion", API_VERSION)
             .put("method", method)
             .put("payload", payload)
-        val raw = libClass.getMethod("invoke", String::class.java)
-            .invoke(null, request.toString()) as? String
-            ?: error("libXray вернул пустой ответ")
+        val raw = try {
+            libClass.getMethod("invoke", String::class.java).invoke(null, request.toString()) as? String
+                ?: error("libXray вернул пустой ответ")
+        } catch (error: Throwable) {
+            DiagnosticsLog.error("XRAY_API", "libXray invoke failed: $method", error)
+            throw error
+        }
         val response = JSONObject(raw)
         if (!response.optBoolean("success")) {
-            error(response.optString("error").ifBlank { "Ошибка libXray: $method" })
+            val reason = response.optString("error").ifBlank { "Ошибка libXray: $method" }
+            DiagnosticsLog.error("XRAY_API", "$method returned failure: $reason")
+            error(reason)
         }
         return response.optJSONObject("data") ?: JSONObject()
     }
@@ -57,8 +74,15 @@ internal object XrayEngine {
                 when (method.name) {
                     "protectFd" -> {
                         val fd = (args?.firstOrNull() as? Number)?.toInt() ?: -1
-                        val currentService = activeService.get()?.get()
-                        fd >= 0 && currentService?.protect(fd) == true
+                        if (fd < 0) {
+                            false
+                        } else {
+                            // The controller is process-global and remains registered after
+                            // VpnService teardown. Standalone server probes run with no TUN,
+                            // so their sockets must be allowed without calling protect().
+                            val currentService = activeService.get()?.get()
+                            currentService?.protect(fd) ?: true
+                        }
                     }
                     "toString" -> "OnPulseSocketProtection"
                     "hashCode" -> System.identityHashCode(proxy)
@@ -104,13 +128,14 @@ internal object XrayEngine {
             ?: error("libXray не вернул список outbounds")
         require(sourceOutbounds.length() > 0) { "В конфигурации нет рабочих outbound" }
 
-        val outbounds = JSONArray()
-        for (index in 0 until sourceOutbounds.length()) {
-            val outbound = sourceOutbounds.optJSONObject(index) ?: continue
-            if (index == 0) outbound.put("tag", "proxy")
-            outbounds.put(outbound)
-        }
-        require(outbounds.length() > 0) { "Не удалось подготовить outbound" }
+        // Use the same single primary outbound as the successful batch probe.
+        // Keeping converter side-outbounds here can leave an unused/malformed
+        // outbound in the TUN config and make testXray reject the whole tunnel
+        // with "no validation in outbound".
+        val primaryOutbound = sourceOutbounds.optJSONObject(0)?.let { JSONObject(it.toString()) }
+            ?: error("libXray не вернул основной outbound")
+        primaryOutbound.put("tag", "proxy")
+        val outbounds = JSONArray().put(primaryOutbound)
 
         val tunSettings = JSONObject()
             .put("name", "OnPulse")
@@ -207,6 +232,7 @@ internal object XrayEngine {
     }
 
     fun start(config: String) {
+        DiagnosticsLog.info("XRAY", "Starting native engine")
         invoke("runXray", JSONObject().put("xrayJson", config))
         repeat(20) {
             if (isRunning()) {
@@ -222,8 +248,26 @@ internal object XrayEngine {
         invoke("getXrayState").optBoolean("running", false)
 
     fun stop() {
+        DiagnosticsLog.info("XRAY", "Stop requested")
         runCatching { invoke("stopXray") }
-            .onFailure { Log.w(TAG, "Xray stop warning", it) }
+            .onFailure { Log.w(TAG, "Xray stop command warning", it) }
+
+        // stopXray can return before the native process has fully released its
+        // listeners. Starting the real VPN immediately after a probe batch
+        // otherwise races the old Xray instance and can leave the tunnel down.
+        var stopped = false
+        for (attempt in 0 until 50) {
+            val running = runCatching { isRunning() }.getOrDefault(true)
+            if (!running) {
+                stopped = true
+                break
+            }
+            Thread.sleep(100)
+        }
+        check(stopped || runCatching { !isRunning() }.getOrDefault(false)) {
+            "Xray не подтвердил остановку за 5 секунд; новый туннель не запускался"
+        }
+
         runCatching { libClass.getMethod("resetDNS").invoke(null) }
             .onFailure { Log.w(TAG, "DNS reset warning", it) }
         // Do not call registerDialerController(null): upstream appends a closure
@@ -231,7 +275,8 @@ internal object XrayEngine {
         // Keep the one registered proxy alive, but detach the finished service.
         // A later VPN session reuses the same proxy and updates its weak target.
         // The active service is detached by the caller through detachService().
-        Log.i(TAG, "Xray stopped")
+        DiagnosticsLog.info("XRAY", "Xray stopped and native state confirmed")
+        Log.i(TAG, "Xray stopped and native state confirmed")
     }
 
     fun detachService(service: VpnService) {
