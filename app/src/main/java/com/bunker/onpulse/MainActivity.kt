@@ -664,6 +664,12 @@ class MainActivity : ComponentActivity() {
     private fun runAutoSelection() = runServerCheck(autoConnect = true)
 
     private fun runServerCheck(autoConnect: Boolean) {
+        // ServerTester starts and stops its own libXray batch instance.
+        // Never run it over the live VPN engine: that would terminate the user's tunnel.
+        if (VpnStatus.connected.value) {
+            VpnStatus.update("Сначала отключи VPN — проверка серверов временно использует отдельный Xray-процесс.", true)
+            return
+        }
         if (isTestingServers) return
         val candidates = importedServers.toList()
         if (candidates.isEmpty()) {
