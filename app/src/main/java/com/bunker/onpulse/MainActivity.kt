@@ -46,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.AnimatedContent
@@ -88,6 +89,8 @@ private data class PulseTheme(
 
 private fun colorFromHex(value: String, fallback: Color): Color =
     runCatching { Color(android.graphics.Color.parseColor(value.trim())) }.getOrDefault(fallback)
+
+private fun colorToHex(color: Color): String = "#%06X".format(java.util.Locale.US, color.toArgb() and 0xFFFFFF)
 
 private val themes = listOf(
     PulseTheme("SIGNAL RED", Color(0xFF08090B), Color(0xFF17191D), Color(0xFFE0444E), Color(0xFF5B171D), Color(0xFFF4F4F5), Color(0xFF9A9DA4)),
@@ -391,7 +394,8 @@ class MainActivity : ComponentActivity() {
                 selectedTab = selectedTab,
                 onThemeSelected = {
                     selectedTheme = it
-                    getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putInt("theme", it).apply()
+                    customAccentHex = colorToHex(themes[it].accent)
+                    prefs.edit().putInt("theme", it).putString("custom_accent_hex", customAccentHex).apply()
                 },
                 onTabSelected = { selectedTab = it },
                 permissionGranted = permissionGranted,
