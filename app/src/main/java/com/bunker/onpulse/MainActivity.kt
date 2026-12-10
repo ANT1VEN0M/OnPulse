@@ -1117,7 +1117,7 @@ private fun OnPulseApp(
             if (wallpaper != null) {
                 Image(
                     bitmap = wallpaper,
-                    contentDescription = "Пользовательский фон",
+                    contentDescription = localizedText("Пользовательский фон"),
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
