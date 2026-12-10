@@ -588,6 +588,24 @@ private fun ServersPanel(
                         Text(server.name + if (server.id == selectedServerId) "  ✓" else "", color = theme.text, fontSize = 14.sp, maxLines = 1)
                         Spacer(Modifier.height(4.dp))
                         Text("${server.protocol}  •  ${server.address}:${server.port}", color = theme.muted, fontSize = 11.sp, maxLines = 1)
+                        val result = testResults[server.id]
+                        if (result != null) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                if (result.averageMs == Long.MAX_VALUE) "НЕДОСТУПЕН" else "${result.averageMs} мс",
+                                color = if (result.passed) Color(0xFF3FA879) else theme.accent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                listOf("TG" to "Telegram", "YT" to "YouTube", "GPT" to "ChatGPT", "GEM" to "Gemini")
+                                    .joinToString("  ") { (short, full) -> "$short ${if (result.serviceResults[full] == true) "✓" else "×"}" },
+                                color = theme.muted,
+                                fontSize = 10.sp
+                            )
+                        } else {
+                            Text("ЕЩЁ НЕ ПРОВЕРЕН", color = theme.muted, fontSize = 9.sp)
+                        }
                     }
                 }
             }
