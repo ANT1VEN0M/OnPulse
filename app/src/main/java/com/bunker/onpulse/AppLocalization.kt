@@ -47,7 +47,7 @@ private val english = mapOf(
     "ФОНОВОЕ ИЗОБРАЖЕНИЕ" to "BACKGROUND IMAGE", "СБРОСИТЬ ФОН" to "RESET BACKGROUND",
     "Готовые темы можно оставить как основу и менять цвет акцента отдельно." to "Keep a preset theme and customize its accent color separately.",
     "ЯЗЫК ПРИЛОЖЕНИЯ" to "APP LANGUAGE", "Системный язык" to "System language",
-    "Главная" to "Home", "Серверы" to "Servers", "Маршрут" to "Routing", "Спидтест" to "Speed test", "Настройки" to "Settings"
+    "Главная" to "Home", "Серверы" to "Servers", "Маршрут" to "Routing", "Спидтест" to "Speed test", "Настройки" to "Settings", "ПРОВЕРЕНО СЕРВЕРОВ" to "SERVERS CHECKED"
 )
 
 private val german = mapOf(
@@ -92,7 +92,7 @@ private val german = mapOf(
     "ФОНОВОЕ ИЗОБРАЖЕНИЕ" to "HINTERGRUNDBILD", "СБРОСИТЬ ФОН" to "HINTERGRUND ZURÜCKSETZEN",
     "Готовые темы можно оставить как основу и менять цвет акцента отдельно." to "Du kannst ein Design beibehalten und die Akzentfarbe separat ändern.",
     "ЯЗЫК ПРИЛОЖЕНИЯ" to "APP-SPRACHE", "Системный язык" to "Systemsprache",
-    "Главная" to "Startseite", "Серверы" to "Server", "Маршрут" to "Routing", "Спидтест" to "Geschwindigkeitstest", "Настройки" to "Einstellungen"
+    "Главная" to "Startseite", "Серверы" to "Server", "Маршрут" to "Routing", "Спидтест" to "Geschwindigkeitstest", "Настройки" to "Einstellungen", "ПРОВЕРЕНО СЕРВЕРОВ" to "GEPRÜFTE SERVER"
 )
 
 private val turkish = mapOf(
@@ -137,7 +137,7 @@ private val turkish = mapOf(
     "ФОНОВОЕ ИЗОБРАЖЕНИЕ" to "ARKA PLAN GÖRSELİ", "СБРОСИТЬ ФОН" to "ARKA PLANI SIFIRLA",
     "Готовые темы можно оставить как основу и менять цвет акцента отдельно." to "Hazır temayı koruyup vurgu rengini ayrıca değiştirebilirsin.",
     "ЯЗЫК ПРИЛОЖЕНИЯ" to "UYGULAMA DİLİ", "Системный язык" to "Sistem dili",
-    "Главная" to "Ana sayfa", "Серверы" to "Sunucular", "Маршрут" to "Yönlendirme", "Спидтест" to "Hız testi", "Настройки" to "Ayarlar"
+    "Главная" to "Ana sayfa", "Серверы" to "Sunucular", "Маршрут" to "Yönlendirme", "Спидтест" to "Hız testi", "Настройки" to "Ayarlar", "ПРОВЕРЕНО СЕРВЕРОВ" to "KONTROL EDİLEN SUNUCULAR"
 )
 
 @Composable

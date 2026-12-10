@@ -1255,9 +1255,19 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             }
         }
         Spacer(Modifier.height(18.dp))
-        val checking = message.startsWith("Проверка")
+        val checking = message.startsWith("Проверка") || message.startsWith("Пакет")
         val starting = message.contains("Подключение…") || message.contains("Запуск")
         val busy = checking || starting
+        val scanProgress = remember(message) {
+            val match = Regex("общий прогресс:\\s*(\\d+)/(\\d+)", RegexOption.IGNORE_CASE).find(message)
+                ?: Regex("Проверка серверов:\\s*(\\d+)/(\\d+)", RegexOption.IGNORE_CASE).find(message)
+                ?: Regex("готово:\\s*(\\d+)/(\\d+)", RegexOption.IGNORE_CASE).find(message)
+            match?.let {
+                val done = it.groupValues[1].toIntOrNull() ?: 0
+                val total = it.groupValues[2].toIntOrNull() ?: 0
+                if (total > 0) done.coerceIn(0, total) to total else null
+            }
+        }
         val connectionColor by animateColorAsState(
             targetValue = when {
                 connected -> Color(0xFF35D07F)
@@ -1334,6 +1344,32 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             Switch(checked = autoMode, onCheckedChange = onAutoModeChange)
         }
         Spacer(Modifier.height(12.dp))
+        if (checking && scanProgress != null) {
+            val (done, total) = scanProgress
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .background(theme.surface.copy(alpha = 0.92f))
+                    .border(1.dp, theme.muted.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 11.dp)
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(localizedText("ПРОВЕРЕНО СЕРВЕРОВ"), color = theme.muted, fontSize = 10.sp, letterSpacing = 0.8.sp)
+                    Spacer(Modifier.weight(1f))
+                    Text("$done / $total", color = theme.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Spacer(Modifier.height(8.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(5.dp).clip(CircleShape)
+                        .background(theme.muted.copy(alpha = 0.18f))
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth(done.toFloat() / total.toFloat()).height(5.dp)
+                            .clip(CircleShape).background(theme.accent)
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
                 .background(theme.surface.copy(alpha = 0.9f))
