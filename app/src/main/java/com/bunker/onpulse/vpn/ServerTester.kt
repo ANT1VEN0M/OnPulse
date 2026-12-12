@@ -72,7 +72,7 @@ private data class EndpointResult(
 )
 
 object ServerTester {
-    private const val MAX_PARALLEL_REQUESTS = 16
+    private const val MAX_PARALLEL_REQUESTS = 24
 
     // Keep each native Xray instance deliberately small. Thousands of
     // simultaneous inbounds make libXray unstable on some Android devices.
@@ -140,6 +140,7 @@ object ServerTester {
         minimumDownloadMbps: Double?,
         onProgress: (Int, Int) -> Unit
     ): List<ServerTestResult> {
+        val batchStartedNanos = System.nanoTime()
         val results = mutableListOf<ServerTestResult>()
         val executor = Executors.newFixedThreadPool(MAX_PARALLEL_REQUESTS)
         val speedExecutor = Executors.newFixedThreadPool(3)
@@ -338,6 +339,8 @@ object ServerTester {
                 }
                 waitForProbeListenersClosed(servers.indices)
                 DiagnosticsLog.info("SERVER_TESTER", "Probe Xray stopped and local listeners released")
+                val batchElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - batchStartedNanos)
+                DiagnosticsLog.info("SERVER_TESTER", "Batch duration=${batchElapsedMs}ms; httpWorkers=$MAX_PARALLEL_REQUESTS; servers=${servers.size}; targets=${targets.size}")
             }
             check(workersTerminated) {
                 "HTTP-потоки проверки не завершились за 6 секунд; повторный запуск Xray заблокирован."
