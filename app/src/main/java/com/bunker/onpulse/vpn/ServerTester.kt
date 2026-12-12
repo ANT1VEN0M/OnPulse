@@ -58,7 +58,8 @@ data class ServerTestResult(
     val passed: Boolean,
     val averageMs: Long,
     val detail: String,
-    val serviceResults: Map<String, Boolean> = emptyMap()
+    val serviceResults: Map<String, Boolean> = emptyMap(),
+    val downloadMbps: Double? = null
 )
 
 private data class EndpointResult(
@@ -79,11 +80,12 @@ object ServerTester {
         servers: List<ServerConfig>,
         targets: List<ServiceCheckTarget>,
         onProgress: (String) -> Unit,
-        onServerResult: (ServerTestResult) -> Unit = {}
+        onServerResult: (ServerTestResult) -> Unit = {},
+        minimumDownloadMbps: Double? = null
     ): List<ServerTestResult> = XrayEngine.withLifecycleLock {
         DiagnosticsLog.info("SERVER_TESTER", "Lifecycle lock acquired; servers=${servers.size}, targets=${targets.size}")
         try {
-            testAllLocked(servers, targets, onProgress, onServerResult)
+            testAllLocked(servers, targets, onProgress, onServerResult, minimumDownloadMbps?.takeIf { it > 0.0 })
         } catch (error: Throwable) {
             DiagnosticsLog.error("SERVER_TESTER", "Full scan aborted", error)
             throw error
@@ -96,7 +98,8 @@ object ServerTester {
         servers: List<ServerConfig>,
         targets: List<ServiceCheckTarget>,
         onProgress: (String) -> Unit,
-        onServerResult: (ServerTestResult) -> Unit = {}
+        onServerResult: (ServerTestResult) -> Unit = {},
+        minimumDownloadMbps: Double? = null
     ): List<ServerTestResult> {
         if (servers.isEmpty() || targets.isEmpty()) return emptyList()
 
@@ -111,7 +114,7 @@ object ServerTester {
                 "Пакет ${chunkIndex + 1}/${chunks.size} · серверов в пакете: ${chunk.size} · " +
                     "готово: $finishedServers/${servers.size}"
             )
-            val chunkResults = runProbeChunk(chunk, targets) { done, total ->
+            val chunkResults = runProbeChunk(chunk, targets, minimumDownloadMbps) { done, total ->
                 onProgress(
                     "Пакет ${chunkIndex + 1}/${chunks.size} · " +
                         "серверов готово: $done/${chunk.size} · " +
@@ -132,6 +135,7 @@ object ServerTester {
     private fun runProbeChunk(
         servers: List<ServerConfig>,
         targets: List<ServiceCheckTarget>,
+        minimumDownloadMbps: Double?,
         onProgress: (Int, Int) -> Unit
     ): List<ServerTestResult> {
         val results = mutableListOf<ServerTestResult>()
@@ -214,12 +218,35 @@ object ServerTester {
                         // Partial results remain visible in the server list, but are
                         // not eligible for automatic connection.
                         val successfulChecks = times.size
-                        val passed = successfulChecks == targets.size
+                        val servicesPassed = successfulChecks == targets.size
+                        // Throughput is measured only after all selected service checks pass.
+                        // Probes are deliberately sequential and capped at 512 KiB per server.
+                        val downloadMbps = if (servicesPassed && minimumDownloadMbps != null) {
+                            measureDownloadMbps(port)
+                        } else null
+                        val speedPassed = minimumDownloadMbps == null ||
+                            (downloadMbps != null && downloadMbps >= minimumDownloadMbps)
+                        val passed = servicesPassed && speedPassed
                         val detail = when {
-                            successfulChecks == targets.size -> "Все сервисы доступны"
-                            successfulChecks > 0 -> "Частично доступен: ${successfulChecks}/${targets.size} проверок"
-                            else -> failures.joinToString("; ") { it.failure.orEmpty() }
+                            !servicesPassed && successfulChecks > 0 ->
+                                "Частично доступен: ${successfulChecks}/${targets.size} проверок"
+                            !servicesPassed -> failures.joinToString("; ") { it.failure.orEmpty() }
                                 .ifBlank { "Нет успешных ответов" }
+                            minimumDownloadMbps != null && downloadMbps == null ->
+                                "Сервисы доступны, но замер скорости не удался"
+                            minimumDownloadMbps != null && !speedPassed ->
+                                "Скорость ниже порога: %.2f из %.2f Мбит/с".format(
+                                    java.util.Locale.ROOT, downloadMbps ?: 0.0, minimumDownloadMbps
+                                )
+                            minimumDownloadMbps != null ->
+                                "Все сервисы доступны · %.2f Мбит/с".format(java.util.Locale.ROOT, downloadMbps ?: 0.0)
+                            else -> "Все сервисы доступны"
+                        }
+                        if (minimumDownloadMbps != null) {
+                            DiagnosticsLog.info(
+                                "SERVER_SPEED",
+                                "${server.name}: ${downloadMbps?.let { "%.2f".format(java.util.Locale.ROOT, it) } ?: "failed"} Mbps; threshold=${minimumDownloadMbps}"
+                            )
                         }
                         results.add(
                             ServerTestResult(
@@ -227,7 +254,8 @@ object ServerTester {
                                 passed = passed,
                                 averageMs = if (times.isNotEmpty()) times.average().toLong() else Long.MAX_VALUE,
                                 detail = detail,
-                                serviceResults = serviceResults
+                                serviceResults = serviceResults,
+                                downloadMbps = downloadMbps
                             )
                         )
                         completedServers++
@@ -394,6 +422,46 @@ object ServerTester {
             false
         } finally {
             runCatching { socket.close() }
+        }
+    }
+
+    /**
+     * Measures a small download through the tested server's own SOCKS port.
+     * This is intentionally not the full user-facing speed test: no upload,
+     * no parallel probes, and a hard 512 KiB response limit per eligible node.
+     */
+    private fun measureDownloadMbps(proxyPort: Int): Double? {
+        var connection: HttpURLConnection? = null
+        return try {
+            val started = System.nanoTime()
+            connection = URL("https://speed.cloudflare.com/__down?bytes=524288").openConnection(
+                Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", proxyPort))
+            ) as HttpURLConnection
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 2500
+            connection.readTimeout = 6000
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("User-Agent", "OnPulse-Android/1.0")
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            val status = connection.responseCode
+            if (status !in 200..299) return null
+            var received = 0L
+            val buffer = ByteArray(16 * 1024)
+            connection.inputStream.use { input ->
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    received += count
+                    if (received > 524288L) return null
+                }
+            }
+            val elapsedNanos = System.nanoTime() - started
+            if (received <= 0L || elapsedNanos <= 0L) null
+            else received * 8.0 / (elapsedNanos / 1_000_000_000.0) / 1_000_000.0
+        } catch (_: Exception) {
+            null
+        } finally {
+            runCatching { connection?.disconnect() }
         }
     }
 
