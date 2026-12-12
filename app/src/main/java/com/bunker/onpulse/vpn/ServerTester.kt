@@ -10,6 +10,7 @@ import java.net.URL
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 data class ServiceCheckTarget(
@@ -141,6 +142,8 @@ object ServerTester {
     ): List<ServerTestResult> {
         val results = mutableListOf<ServerTestResult>()
         val executor = Executors.newFixedThreadPool(MAX_PARALLEL_REQUESTS)
+        val speedExecutor = Executors.newFixedThreadPool(3)
+        val speedFutures = mutableMapOf<Int, Future<DownloadProbeResult>>()
         var engineStarted = false
         try {
             // A previous native run may report stopped before Android has released
@@ -222,34 +225,22 @@ object ServerTester {
                         val servicesPassed = successfulChecks == targets.size
                         // Throughput is measured only after all selected service checks pass.
                         // Probes are deliberately sequential and capped at 512 KiB per server.
-                        val speedProbe = if (servicesPassed && minimumDownloadMbps != null) {
-                            measureDownloadMbps(port)
-                        } else null
-                        val downloadMbps = speedProbe?.mbps
-                        val downloadFailure = speedProbe?.failure
-                        val speedPassed = minimumDownloadMbps == null ||
-                            (downloadMbps != null && downloadMbps >= minimumDownloadMbps)
+                        if (servicesPassed && minimumDownloadMbps != null) {
+                            // Run up to three tiny downloads concurrently while HTTP results are collected.
+                            speedFutures[endpoint.serverIndex] = speedExecutor.submit(Callable { measureDownloadMbps(port) })
+                        }
+                        val downloadMbps: Double? = null
+                        val downloadFailure: String? = null
+                        val speedPassed = minimumDownloadMbps == null
                         val passed = servicesPassed && speedPassed
                         val detail = when {
                             !servicesPassed && successfulChecks > 0 ->
                                 "Частично доступен: ${successfulChecks}/${targets.size} проверок"
                             !servicesPassed -> failures.joinToString("; ") { it.failure.orEmpty() }
                                 .ifBlank { "Нет успешных ответов" }
-                            minimumDownloadMbps != null && downloadMbps == null ->
-                                "Замер скорости не удался: ${downloadFailure ?: "неизвестная ошибка"}"
-                            minimumDownloadMbps != null && !speedPassed ->
-                                "Скорость ниже порога: %.2f из %.2f Мбит/с".format(
-                                    java.util.Locale.ROOT, downloadMbps ?: 0.0, minimumDownloadMbps
-                                )
                             minimumDownloadMbps != null ->
-                                "Все сервисы доступны · %.2f Мбит/с".format(java.util.Locale.ROOT, downloadMbps ?: 0.0)
+                                "Сервисы доступны · ожидается замер скорости"
                             else -> "Все сервисы доступны"
-                        }
-                        if (minimumDownloadMbps != null) {
-                            DiagnosticsLog.info(
-                                "SERVER_SPEED",
-                                "${server.name}: ${downloadMbps?.let { "%.2f".format(java.util.Locale.ROOT, it) } ?: "failed ($downloadFailure)"} Mbps; threshold=${minimumDownloadMbps}"
-                            )
                         }
                         results.add(
                             ServerTestResult(
@@ -288,7 +279,28 @@ object ServerTester {
                     "Все запросы упёрлись в локальный SOCKS-прокси. Результаты пакета отброшены."
                 )
             }
-            return results
+            // Resolve all scheduled probes after HTTP collection; at most three run at once.
+            val finalizedResults = results.map { result ->
+                val serverIndex = servers.indexOf(result.server)
+                val future = speedFutures[serverIndex]
+                if (minimumDownloadMbps == null || future == null || !result.serviceResults.values.all { it }) {
+                    result
+                } else {
+                    val probe = try { future.get(4500, TimeUnit.MILLISECONDS) }
+                    catch (error: Exception) { DownloadProbeResult(null, "timeout: ${error.javaClass.simpleName}") }
+                    val mbps = probe.mbps
+                    val failure = probe.failure
+                    val passedSpeed = mbps != null && mbps >= minimumDownloadMbps
+                    val detail = when {
+                        mbps == null -> "Замер скорости не удался: ${failure ?: "неизвестная ошибка"}"
+                        !passedSpeed -> "Скорость ниже порога: %.2f из %.2f Мбит/с".format(java.util.Locale.ROOT, mbps, minimumDownloadMbps)
+                        else -> "Все сервисы доступны · %.2f Мбит/с".format(java.util.Locale.ROOT, mbps)
+                    }
+                    DiagnosticsLog.info("SERVER_SPEED", "${result.server.name}: ${mbps?.let { "%.2f".format(java.util.Locale.ROOT, it) } ?: "failed ($failure)"} Mbps; threshold=$minimumDownloadMbps")
+                    result.copy(passed = passedSpeed, detail = detail, downloadMbps = mbps, downloadFailure = failure)
+                }
+            }
+            return finalizedResults
         } catch (error: Exception) {
             DiagnosticsLog.error("SERVER_TESTER", "Probe batch failed", error)
             throw IllegalStateException(
@@ -298,6 +310,7 @@ object ServerTester {
             )
         } finally {
             executor.shutdownNow()
+            speedExecutor.shutdownNow()
             // Do not stop/restart the native engine while HTTP workers may still
             // hold SOCKS connections. Await their actual termination, not just
             // the shutdownNow() request.
