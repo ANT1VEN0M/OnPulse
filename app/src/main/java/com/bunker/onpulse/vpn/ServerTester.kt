@@ -72,7 +72,7 @@ private data class EndpointResult(
 )
 
 object ServerTester {
-    private const val MAX_PARALLEL_REQUESTS = 24
+    private const val MAX_PARALLEL_REQUESTS = 48
 
     // Keep each native Xray instance deliberately small. Thousands of
     // simultaneous inbounds make libXray unstable on some Android devices.
@@ -171,7 +171,7 @@ object ServerTester {
             // Mark cleanup as required before invoking native start: runXray may
             // partially start and then fail its state confirmation.
             engineStarted = true
-            DiagnosticsLog.info("SERVER_TESTER", "Starting probe Xray; validServers=$validServerCount, requests=$totalRequests")
+            DiagnosticsLog.info("SERVER_TESTER", "Starting probe Xray; validServers=$validServerCount/${servers.size}, rejected=${batch.errors.size}, requests=$totalRequests, httpWorkers=$MAX_PARALLEL_REQUESTS")
             XrayEngine.startProbeBatch(batch.config)
             DiagnosticsLog.info("SERVER_TESTER", "Probe Xray start returned; waiting for SOCKS listeners")
             waitForProbeListeners(batch.validIndices)
@@ -267,10 +267,24 @@ object ServerTester {
             if (failedEndpoints.isNotEmpty()) {
                 val localProxyFailures = failedEndpoints.count { isLocalProxyFailure(it.failure.orEmpty()) }
                 val sample = failedEndpoints.first().failure.orEmpty().take(180)
+                val byService = failedEndpoints.groupingBy { it.service }.eachCount()
+                    .entries.sortedByDescending { it.value }
+                    .joinToString(",") { "${it.key}:${it.value}" }
+                val byFailure = failedEndpoints.mapNotNull { it.failure }
+                    .groupingBy { message ->
+                        when {
+                            message.contains("timeout", true) || message.contains("timed out", true) -> "timeout"
+                            message.contains("connection closed", true) -> "connection_closed"
+                            message.contains("refused", true) -> "connection_refused"
+                            message.contains("HTTP ", true) -> "http_status"
+                            else -> "other"
+                        }
+                    }.eachCount().entries.sortedByDescending { it.value }
+                    .joinToString(",") { "${it.key}:${it.value}" }
                 DiagnosticsLog.warn(
                     "SERVER_TESTER",
                     "HTTP batch summary: failed=${failedEndpoints.size}/${endpointResults.size}; " +
-                        "localProxy=${localProxyFailures}; sample=$sample"
+                        "localProxy=${localProxyFailures}; byService=$byService; byFailure=$byFailure; sample=$sample"
                 )
             }
             val allFailedAtLocalProxy = endpointResults.isNotEmpty() &&
