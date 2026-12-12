@@ -72,7 +72,7 @@ private data class EndpointResult(
 )
 
 object ServerTester {
-    private const val MAX_PARALLEL_REQUESTS = 24
+    private const val MAX_PARALLEL_REQUESTS = 48
 
     // Keep each native Xray instance deliberately small. Thousands of
     // simultaneous inbounds make libXray unstable on some Android devices.
@@ -177,61 +177,91 @@ object ServerTester {
             waitForProbeListeners(batch.validIndices)
             DiagnosticsLog.info("SERVER_TESTER", "All expected SOCKS listeners are ready")
 
-            // One worker checks all selected targets sequentially for each server.
-            // Different servers remain concurrent; this avoids five simultaneous
-            // HTTPS sessions being opened through the same SOCKS outbound.
-            val completion = ExecutorCompletionService<List<EndpointResult>>(executor)
-            var submittedServers = 0
+            val completion = ExecutorCompletionService<EndpointResult>(executor)
+            var submitted = 0
             servers.forEachIndexed { index, _ ->
                 if (index !in batch.validIndices) return@forEachIndexed
                 val port = 20000 + index
-                completion.submit(Callable {
-                    targets.map { target -> checkEndpoint(index, target.name, target.url, port) }
-                })
-                submittedServers++
+                targets.forEach { target ->
+                    completion.submit(Callable { checkEndpoint(index, target.name, target.url, port) })
+                    submitted++
+                }
             }
 
             val collected = mutableMapOf<Int, MutableList<EndpointResult>>()
             var completedServers = 0
-            repeat(submittedServers) {
-                val serverChecks = completion.take().get()
-                serverChecks.forEach { endpoint ->
-                    collected.getOrPut(endpoint.serverIndex) { mutableListOf() }.add(endpoint)
+            repeat(submitted) { completed ->
+                val endpoint = runCatching { completion.take().get() }.getOrElse {
+                    EndpointResult(-1, "Проверка", null, it.message ?: "Ошибка потока")
                 }
-                val endpoint = serverChecks.last()
-                if (!runCatching { XrayEngine.isRunning() }.getOrDefault(false)) {
-                    throw IllegalStateException("Проверочный Xray завершился во время проверки сервера #${endpoint.serverIndex + 1}.")
+                if (endpoint.serverIndex >= 0) {
+                    val checks = collected.getOrPut(endpoint.serverIndex) { mutableListOf() }
+                    checks.add(endpoint)
+                    if (checks.size == targets.size) {
+                        // Check the exact listener used by this server after its
+                        // HTTP work. This catches disappearing inbounds during a scan.
+                        if (!runCatching { XrayEngine.isRunning() }.getOrDefault(false)) {
+                            throw IllegalStateException(
+                                "Проверочный Xray завершился во время проверки сервера #${endpoint.serverIndex + 1}."
+                            )
+                        }
+                        val port = 20000 + endpoint.serverIndex
+                        if (!isSocksReady(port)) {
+                            throw IllegalStateException(
+                                "Проверочный Xray потерял SOCKS-порт $port во время проверки сервера #${endpoint.serverIndex + 1}."
+                            )
+                        }
+
+                        val server = servers[endpoint.serverIndex]
+                        val times = checks.mapNotNull { it.elapsedMs }
+                        val failures = checks.filter { it.failure != null }
+                        val serviceResults = targets.associate { target ->
+                            target.name to checks.any { it.service == target.name && it.failure == null }
+                        }
+                        // Auto-selection must never choose a partial route. Every
+                        // service explicitly enabled by the user is a requirement.
+                        // Partial results remain visible in the server list, but are
+                        // not eligible for automatic connection.
+                        val successfulChecks = times.size
+                        val servicesPassed = successfulChecks == targets.size
+                        // Throughput is measured only after all selected service checks pass.
+                        // Probes are deliberately sequential and capped at 512 KiB per server.
+                        if (servicesPassed && minimumDownloadMbps != null) {
+                            // Run up to three tiny downloads concurrently while HTTP results are collected.
+                            speedFutures[endpoint.serverIndex] = speedExecutor.submit(Callable { measureDownloadMbps(port) })
+                        }
+                        val downloadMbps: Double? = null
+                        val downloadFailure: String? = null
+                        val speedPassed = minimumDownloadMbps == null
+                        val passed = servicesPassed && speedPassed
+                        val detail = when {
+                            !servicesPassed && successfulChecks > 0 ->
+                                "Частично доступен: ${successfulChecks}/${targets.size} проверок"
+                            !servicesPassed -> failures.joinToString("; ") { it.failure.orEmpty() }
+                                .ifBlank { "Нет успешных ответов" }
+                            minimumDownloadMbps != null ->
+                                "Сервисы доступны · ожидается замер скорости"
+                            else -> "Все сервисы доступны"
+                        }
+                        results.add(
+                            ServerTestResult(
+                                server = server,
+                                passed = passed,
+                                averageMs = if (times.isNotEmpty()) times.average().toLong() else Long.MAX_VALUE,
+                                detail = detail,
+                                serviceResults = serviceResults,
+                                downloadMbps = downloadMbps,
+                                downloadFailure = downloadFailure
+                            )
+                        )
+                        completedServers++
+                    }
                 }
-                val port = 20000 + endpoint.serverIndex
-                if (!isSocksReady(port)) {
-                    throw IllegalStateException("Проверочный Xray потерял SOCKS-порт $port во время проверки сервера #${endpoint.serverIndex + 1}.")
+                if ((completed + 1) % 4 == 0 || completed == submitted - 1) {
+                    onProgress(completedServers, validServerCount)
                 }
-                val server = servers[endpoint.serverIndex]
-                val times = serverChecks.mapNotNull { it.elapsedMs }
-                val failures = serverChecks.filter { it.failure != null }
-                val serviceResults = targets.associate { target ->
-                    target.name to serverChecks.any { it.service == target.name && it.failure == null }
-                }
-                val successfulChecks = times.size
-                val servicesPassed = successfulChecks == targets.size
-                if (servicesPassed && minimumDownloadMbps != null) {
-                    speedFutures[endpoint.serverIndex] = speedExecutor.submit(Callable { measureDownloadMbps(port) })
-                }
-                val speedPassed = minimumDownloadMbps == null
-                val detail = when {
-                    !servicesPassed && successfulChecks > 0 -> "Частично доступен: ${successfulChecks}/${targets.size} проверок"
-                    !servicesPassed -> failures.joinToString("; ") { it.failure.orEmpty() }.ifBlank { "Нет успешных ответов" }
-                    minimumDownloadMbps != null -> "Сервисы доступны · ожидается замер скорости"
-                    else -> "Все сервисы доступны"
-                }
-                results.add(ServerTestResult(
-                    server = server, passed = servicesPassed && speedPassed,
-                    averageMs = if (times.isNotEmpty()) times.average().toLong() else Long.MAX_VALUE,
-                    detail = detail, serviceResults = serviceResults
-                ))
-                completedServers++
-                onProgress(completedServers, validServerCount)
             }
+
             val endpointResults = collected.values.flatten()
             val failedEndpoints = endpointResults.filter { it.failure != null }
             if (failedEndpoints.isNotEmpty()) {
