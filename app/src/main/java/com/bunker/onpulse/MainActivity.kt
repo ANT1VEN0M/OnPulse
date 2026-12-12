@@ -2268,13 +2268,17 @@ private fun ServiceChecksPanel(
                 Spacer(Modifier.height(7.dp))
                 Text("МИНИМУМ СКОРОСТИ СКАЧИВАНИЯ", color = theme.muted, fontSize = 9.sp)
                 Spacer(Modifier.height(5.dp))
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(1.0, 3.0, 5.0, 10.0, 20.0).forEach { value ->
-                        FilterChip(
-                            selected = minimumDownloadMbps == value,
-                            onClick = { onMinimumDownloadMbpsChange(value) },
-                            label = { Text("${value.toInt()} Мбит", fontSize = 9.sp) }
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    listOf(listOf(1.0, 3.0, 5.0), listOf(10.0, 20.0)).forEach { rowValues ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            rowValues.forEach { value ->
+                                FilterChip(
+                                    selected = minimumDownloadMbps == value,
+                                    onClick = { onMinimumDownloadMbpsChange(value) },
+                                    label = { Text("${value.toInt()} Мбит", fontSize = 9.sp) }
+                                )
+                            }
+                        }
                     }
                 }
             }
