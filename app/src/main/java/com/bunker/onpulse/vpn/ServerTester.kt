@@ -69,7 +69,7 @@ private data class EndpointResult(
 )
 
 object ServerTester {
-    private const val MAX_PARALLEL_REQUESTS = 12
+    private const val MAX_PARALLEL_REQUESTS = 16
 
     // Keep each native Xray instance deliberately small. Thousands of
     // simultaneous inbounds make libXray unstable on some Android devices.
@@ -209,10 +209,11 @@ object ServerTester {
                         val serviceResults = targets.associate { target ->
                             target.name to checks.any { it.service == target.name && it.failure == null }
                         }
-                        // A single blocked destination must not label an otherwise
-                        // reachable tunnel as dead. Keep each service result visible;
-                        // the server is usable when at least one configured probe works.
-                        val passed = times.isNotEmpty()
+                        // Auto-selection must never choose a partial route. Every
+                        // service explicitly enabled by the user is a requirement.
+                        // Partial results remain visible in the server list, but are
+                        // not eligible for automatic connection.
+                        val passed = successfulChecks == targets.size
                         val successfulChecks = times.size
                         val detail = when {
                             successfulChecks == targets.size -> "Все сервисы доступны"
@@ -419,13 +420,13 @@ object ServerTester {
                 Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", proxyPort))
             ) as HttpURLConnection
             connection.requestMethod = "GET"
-            connection.connectTimeout = 2500
-            connection.readTimeout = 3000
+            connection.connectTimeout = 1800
+            connection.readTimeout = 2200
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("User-Agent", "OnPulse-Android/1.0")
             val status = connection.responseCode
             val elapsed = (System.nanoTime() - started) / 1_000_000
-            if (status in 200..499) EndpointResult(serverIndex, name, elapsed, null)
+            if (status in 200..399) EndpointResult(serverIndex, name, elapsed, null)
             else EndpointResult(serverIndex, name, null, "$name: HTTP $status")
         } catch (error: Exception) {
             EndpointResult(serverIndex, name, null, "$name: ${error.message ?: error.javaClass.simpleName}")
