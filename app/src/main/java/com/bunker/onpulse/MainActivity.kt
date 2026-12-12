@@ -1083,7 +1083,11 @@ class MainActivity : ComponentActivity() {
             return
         }
         isTestingServers = true
-        DiagnosticsLog.info("SERVER_CHECK", "Starting scan: candidates=${candidates.size}, targets=${selectedTargets.size}, autoConnect=$autoConnect")
+        val speedThreshold = if (speedFilterEnabled) minimumDownloadMbps else null
+        DiagnosticsLog.info(
+            "SERVER_CHECK",
+            "Starting scan: candidates=${candidates.size}, targets=${selectedTargets.size}, autoConnect=$autoConnect, speedThresholdMbps=${speedThreshold ?: "off"}"
+        )
         // The probe batch owns the process-wide libXray instance just like a live VPN session.
         // Lock it before leaving the UI thread so START cannot race the scan.
         VpnStatus.setEngineBusy(true)
@@ -1099,7 +1103,7 @@ class MainActivity : ComponentActivity() {
                     onServerResult = { result ->
                         runOnUiThread { testResults = testResults + (result.server.id to result) }
                     },
-                    minimumDownloadMbps = if (speedFilterEnabled) minimumDownloadMbps else null
+                    minimumDownloadMbps = speedThreshold
                 )
                 // ServerTester returns only after its probe Xray has been stopped.
                 // Verify native state before releasing the shared engine lock.
@@ -1112,7 +1116,7 @@ class MainActivity : ComponentActivity() {
                 val eligible = passed.filter { it.passed && it.averageMs != Long.MAX_VALUE }
                     .sortedBy { it.averageMs }
                 val ranking = eligible.take(5).joinToString(" | ") { result ->
-                    "${result.server.name}: ${result.averageMs}ms"
+                    "${result.server.name}: ${result.averageMs}ms" + (result.downloadMbps?.let { " / ${"%.2f".format(java.util.Locale.ROOT, it)}Mbps" } ?: "")
                 }
                 DiagnosticsLog.info(
                     "AUTO_SELECT",
