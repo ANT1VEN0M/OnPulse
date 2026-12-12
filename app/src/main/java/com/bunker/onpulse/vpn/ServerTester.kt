@@ -59,7 +59,8 @@ data class ServerTestResult(
     val averageMs: Long,
     val detail: String,
     val serviceResults: Map<String, Boolean> = emptyMap(),
-    val downloadMbps: Double? = null
+    val downloadMbps: Double? = null,
+    val downloadFailure: String? = null
 )
 
 private data class EndpointResult(
@@ -221,9 +222,11 @@ object ServerTester {
                         val servicesPassed = successfulChecks == targets.size
                         // Throughput is measured only after all selected service checks pass.
                         // Probes are deliberately sequential and capped at 512 KiB per server.
-                        val downloadMbps = if (servicesPassed && minimumDownloadMbps != null) {
+                        val speedProbe = if (servicesPassed && minimumDownloadMbps != null) {
                             measureDownloadMbps(port)
                         } else null
+                        val downloadMbps = speedProbe?.mbps
+                        val downloadFailure = speedProbe?.failure
                         val speedPassed = minimumDownloadMbps == null ||
                             (downloadMbps != null && downloadMbps >= minimumDownloadMbps)
                         val passed = servicesPassed && speedPassed
@@ -233,7 +236,7 @@ object ServerTester {
                             !servicesPassed -> failures.joinToString("; ") { it.failure.orEmpty() }
                                 .ifBlank { "Нет успешных ответов" }
                             minimumDownloadMbps != null && downloadMbps == null ->
-                                "Сервисы доступны, но замер скорости не удался"
+                                "Замер скорости не удался: ${downloadFailure ?: "неизвестная ошибка"}"
                             minimumDownloadMbps != null && !speedPassed ->
                                 "Скорость ниже порога: %.2f из %.2f Мбит/с".format(
                                     java.util.Locale.ROOT, downloadMbps ?: 0.0, minimumDownloadMbps
@@ -245,7 +248,7 @@ object ServerTester {
                         if (minimumDownloadMbps != null) {
                             DiagnosticsLog.info(
                                 "SERVER_SPEED",
-                                "${server.name}: ${downloadMbps?.let { "%.2f".format(java.util.Locale.ROOT, it) } ?: "failed"} Mbps; threshold=${minimumDownloadMbps}"
+                                "${server.name}: ${downloadMbps?.let { "%.2f".format(java.util.Locale.ROOT, it) } ?: "failed ($downloadFailure)"} Mbps; threshold=${minimumDownloadMbps}"
                             )
                         }
                         results.add(
@@ -255,7 +258,8 @@ object ServerTester {
                                 averageMs = if (times.isNotEmpty()) times.average().toLong() else Long.MAX_VALUE,
                                 detail = detail,
                                 serviceResults = serviceResults,
-                                downloadMbps = downloadMbps
+                                downloadMbps = downloadMbps,
+                                downloadFailure = downloadFailure
                             )
                         )
                         completedServers++
@@ -430,21 +434,24 @@ object ServerTester {
      * This is intentionally not the full user-facing speed test: no upload,
      * no parallel probes, and a hard 512 KiB response limit per eligible node.
      */
-    private fun measureDownloadMbps(proxyPort: Int): Double? {
+    private data class DownloadProbeResult(val mbps: Double?, val failure: String? = null)
+
+    /** Short bounded download probe: no upload, no retries, 256 KiB maximum. */
+    private fun measureDownloadMbps(proxyPort: Int): DownloadProbeResult {
         var connection: HttpURLConnection? = null
         return try {
             val started = System.nanoTime()
-            connection = URL("https://speed.cloudflare.com/__down?bytes=524288").openConnection(
+            connection = URL("https://speed.cloudflare.com/__down?bytes=262144").openConnection(
                 Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", proxyPort))
             ) as HttpURLConnection
             connection.requestMethod = "GET"
-            connection.connectTimeout = 2500
-            connection.readTimeout = 6000
+            connection.connectTimeout = 1800
+            connection.readTimeout = 3500
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("User-Agent", "OnPulse-Android/1.0")
             connection.setRequestProperty("Accept-Encoding", "identity")
             val status = connection.responseCode
-            if (status !in 200..299) return null
+            if (status !in 200..299) return DownloadProbeResult(null, "HTTP $status")
             var received = 0L
             val buffer = ByteArray(16 * 1024)
             connection.inputStream.use { input ->
@@ -452,14 +459,15 @@ object ServerTester {
                     val count = input.read(buffer)
                     if (count < 0) break
                     received += count
-                    if (received > 524288L) return null
+                    if (received > 262144L) return DownloadProbeResult(null, "ответ больше лимита 256 КБ")
                 }
             }
             val elapsedNanos = System.nanoTime() - started
-            if (received <= 0L || elapsedNanos <= 0L) null
-            else received * 8.0 / (elapsedNanos / 1_000_000_000.0) / 1_000_000.0
-        } catch (_: Exception) {
-            null
+            if (received <= 0L) DownloadProbeResult(null, "пустой ответ")
+            else if (elapsedNanos <= 0L) DownloadProbeResult(null, "некорректное время замера")
+            else DownloadProbeResult(received * 8.0 / (elapsedNanos / 1_000_000_000.0) / 1_000_000.0)
+        } catch (error: Exception) {
+            DownloadProbeResult(null, "${error.javaClass.simpleName}: ${error.message ?: "без описания"}".take(160))
         } finally {
             runCatching { connection?.disconnect() }
         }
