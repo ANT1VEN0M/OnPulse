@@ -533,6 +533,7 @@ class MainActivity : ComponentActivity() {
                 onConnectSelected = ::requestSelectedVpn,
                 importMessage = importMessage,
                 onImport = ::pickConfigFile,
+                onImportClipboard = ::importFromClipboard,
                 onAddSubscription = ::addSubscription,
                 onRefreshSubscriptions = { refreshSubscriptions() },
                 onRefreshSubscription = ::refreshSingleSubscription,
@@ -737,6 +738,43 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshSingleSubscription(url: String) = refreshSubscriptions(url)
+
+    private fun importFromClipboard() {
+        val clipboard = getSystemService(CLIPBOARD_SERVICE) as? ClipboardManager
+        val clip = clipboard?.primaryClip
+        val text = runCatching {
+            if (clip == null || clip.itemCount == 0) "" else clip.getItemAt(0).coerceToText(this)?.toString().orEmpty()
+        }.getOrDefault("").trim()
+
+        if (text.isBlank()) {
+            importMessage = "Буфер обмена пуст."
+            return
+        }
+
+        // A copied HTTP(S) URL is treated as a subscription; protocol links/text are parsed locally.
+        val hasConfigLinks = listOf("vless://", "vmess://", "trojan://", "ss://", "hysteria2://", "hy2://")
+            .any { text.contains(it, ignoreCase = true) }
+        if ((text.startsWith("https://", true) || text.startsWith("http://", true)) && !hasConfigLinks) {
+            addSubscription(text, "")
+            return
+        }
+
+        val parsed = ServerConfigParser.parse(text)
+        if (parsed.isEmpty()) {
+            importMessage = "В буфере не найдены поддерживаемые конфигурации. Скопируй VLESS, VMess, Trojan, Shadowsocks, Hysteria2 или Base64."
+            return
+        }
+        val before = importedServers.size
+        val merged = (importedServers + parsed).distinctBy { it.raw }
+        val added = merged.size - before
+        if (added <= 0) {
+            importMessage = "Эти конфигурации уже добавлены."
+            return
+        }
+        saveServers(merged)
+        if (selectedServerId == null) selectedServerId = parsed.firstOrNull()?.id
+        importMessage = "Из буфера добавлено серверов: $added. Всего: ${merged.size}."
+    }
 
     private fun addSubscription(rawUrl: String, rawName: String) {
         val url = rawUrl.trim()
@@ -1171,6 +1209,7 @@ private fun OnPulseApp(
     crashReportAvailable: Boolean,
     importMessage: String?,
     onImport: () -> Unit,
+    onImportClipboard: () -> Unit,
     onAddSubscription: (String, String) -> Unit,
     onRefreshSubscriptions: () -> Unit,
     onRefreshSubscription: (String) -> Unit,
@@ -1308,7 +1347,7 @@ private fun OnPulseApp(
                         label = "onpulse-screen-transition"
                     ) { tab ->
                         if (tab == 1) {
-                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, subscriptionUrls, subscriptionUpdatedAt, subscriptionNameOverrides, onRenameSubscription, disabledSubscriptionUrls, isLoadingSubscription, importMessage, onImport, onAddSubscription, onRefreshSubscriptions, onRefreshSubscription, onToggleSubscription, onRemoveSubscription, onDeleteUnavailable, onRemoveServer, onRenameServer, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
+                            ServersPanel(theme, servers, selectedServerId, onServerSelected, testResults, serviceTargets, subscriptionCount, subscriptionUrls, subscriptionUpdatedAt, subscriptionNameOverrides, onRenameSubscription, disabledSubscriptionUrls, isLoadingSubscription, importMessage, onImport, onImportClipboard, onAddSubscription, onRefreshSubscriptions, onRefreshSubscription, onToggleSubscription, onRemoveSubscription, onDeleteUnavailable, onRemoveServer, onRenameServer, onRunServerCheck, onConnectSelected, Modifier.fillMaxSize())
                         } else {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 when (tab) {
@@ -1640,6 +1679,7 @@ private fun ServersPanel(
     isLoadingSubscription: Boolean,
     importMessage: String?,
     onImport: () -> Unit,
+    onImportClipboard: () -> Unit,
     onAddSubscription: (String, String) -> Unit,
     onRefreshSubscriptions: () -> Unit,
     onRefreshSubscription: (String) -> Unit,
@@ -2030,8 +2070,13 @@ private fun ServersPanel(
                     Spacer(Modifier.height(8.dp))
                     Text(localizedText("Импортируй файл со ссылками или Base64-подпиской. Серверы сохранятся на устройстве."), color = theme.muted, fontSize = 13.sp, lineHeight = 20.sp)
                     Spacer(Modifier.height(20.dp))
-                    Button(onClick = onImport, colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
-                        Text(localizedText("ИМПОРТ КОНФИГУРАЦИЙ"), color = accentContentColor(theme.accent))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onImport, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
+                            Text(localizedText("ИМПОРТ ФАЙЛА"), color = accentContentColor(theme.accent))
+                        }
+                        OutlinedButton(onClick = onImportClipboard, modifier = Modifier.weight(1f)) {
+                            Text(localizedText("ИЗ БУФЕРА"), color = theme.accent)
+                        }
                     }
                 }
             }
@@ -2130,8 +2175,13 @@ private fun ServersPanel(
                 }
             }
             item(key = "servers_import_more") {
-                Button(onClick = onImport, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
-                    Text(localizedText("ДОБАВИТЬ КОНФИГУРАЦИИ"), color = accentContentColor(theme.accent))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onImport, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = theme.accent, contentColor = accentContentColor(theme.accent))) {
+                        Text(localizedText("ИЗ ФАЙЛА"), color = accentContentColor(theme.accent))
+                    }
+                    OutlinedButton(onClick = onImportClipboard, modifier = Modifier.weight(1f)) {
+                        Text(localizedText("ИЗ БУФЕРА"), color = theme.accent)
+                    }
                 }
             }
         }
