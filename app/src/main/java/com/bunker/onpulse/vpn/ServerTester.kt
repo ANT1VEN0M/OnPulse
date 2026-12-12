@@ -279,15 +279,25 @@ object ServerTester {
                     "Все запросы упёрлись в локальный SOCKS-прокси. Результаты пакета отброшены."
                 )
             }
-            // Resolve all scheduled probes after HTTP collection; at most three run at once.
+            // Use one shared 4.5s deadline for the whole batch. Calling get(4500)
+            // separately for every server serializes the timeout and can add tens
+            // of seconds when several routes stall. The probes themselves still
+            // run concurrently (3 workers); unfinished probes are cancelled.
+            val speedDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(4500)
             val finalizedResults = results.map { result ->
                 val serverIndex = servers.indexOf(result.server)
                 val future = speedFutures[serverIndex]
                 if (minimumDownloadMbps == null || future == null || !result.serviceResults.values.all { it }) {
                     result
                 } else {
-                    val probe = try { future.get(4500, TimeUnit.MILLISECONDS) }
-                    catch (error: Exception) { DownloadProbeResult(null, "timeout: ${error.javaClass.simpleName}") }
+                    val probe = try {
+                        val remainingNanos = speedDeadlineNanos - System.nanoTime()
+                        if (remainingNanos <= 0L) throw java.util.concurrent.TimeoutException("batch speed deadline")
+                        future.get(remainingNanos, TimeUnit.NANOSECONDS)
+                    } catch (error: Exception) {
+                        future.cancel(true)
+                        DownloadProbeResult(null, "timeout: ${error.javaClass.simpleName}")
+                    }
                     val mbps = probe.mbps
                     val failure = probe.failure
                     val passedSpeed = mbps != null && mbps >= minimumDownloadMbps
@@ -300,6 +310,7 @@ object ServerTester {
                     result.copy(passed = passedSpeed, detail = detail, downloadMbps = mbps, downloadFailure = failure)
                 }
             }
+            speedFutures.values.forEach { if (!it.isDone) it.cancel(true) }
             return finalizedResults
         } catch (error: Exception) {
             DiagnosticsLog.error("SERVER_TESTER", "Probe batch failed", error)
