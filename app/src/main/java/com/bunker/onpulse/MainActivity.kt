@@ -1092,17 +1092,31 @@ class MainActivity : ComponentActivity() {
                 VpnStatus.setEngineBusy(false)
                 DiagnosticsLog.info("SERVER_CHECK", "Completed successfully: results=${passed.size}, alive=${passed.count { it.passed }}")
                 runOnUiThread { testResults = passed.associateBy { it.server.id } }
+                val eligible = passed.filter { it.passed && it.averageMs != Long.MAX_VALUE }
+                    .sortedBy { it.averageMs }
+                val ranking = eligible.take(5).joinToString(" | ") { result ->
+                    "${result.server.name}: ${result.averageMs}ms"
+                }
+                DiagnosticsLog.info(
+                    "AUTO_SELECT",
+                    "eligible=${eligible.size}/${candidates.size}; fastest5=${ranking.ifBlank { "none" }}"
+                )
                 val preferred = selectedServerId?.let { id -> passed.firstOrNull { it.server.id == id && it.passed } }
-                // Auto mode always picks the fastest passing server; manual mode keeps the user's selection.
-                val best = if (autoConnect) passed.firstOrNull { it.passed }
-                    else preferred ?: passed.firstOrNull { it.passed }
+                // Auto mode always picks the lowest measured HTTP response time among servers
+                // that passed every enabled service; manual mode keeps the user's selection.
+                val best = if (autoConnect) eligible.firstOrNull()
+                    else preferred ?: eligible.firstOrNull()
                 if (best == null) {
                     val reason = passed.firstOrNull()?.detail ?: "Проверка не вернула результатов"
                     VpnStatus.update("Нет прошедших серверов (${passed.size}/${candidates.size}). Причина: $reason", false)
                 } else if (autoConnect) {
                     selectedServerId = best.server.id
                     getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putString("selected_server_id", best.server.id).apply()
-                    VpnStatus.update("Сервер: ${best.server.name} · ${best.averageMs} мс. Подключение…", false)
+                    DiagnosticsLog.info(
+                        "AUTO_SELECT",
+                        "chosen=${best.server.name}; responseMs=${best.averageMs}; services=${best.serviceResults.filterValues { it }.keys.joinToString(",")}"
+                    )
+                    VpnStatus.update("Сервер: ${best.server.name} · отклик ${best.averageMs} мс. Подключение…", false)
                     startVpn(best.server.raw)
                 } else {
                     // A manual scan must not silently replace the server the user selected.
