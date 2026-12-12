@@ -213,8 +213,8 @@ object ServerTester {
                         // service explicitly enabled by the user is a requirement.
                         // Partial results remain visible in the server list, but are
                         // not eligible for automatic connection.
-                        val passed = successfulChecks == targets.size
                         val successfulChecks = times.size
+                        val passed = successfulChecks == targets.size
                         val detail = when {
                             successfulChecks == targets.size -> "Все сервисы доступны"
                             successfulChecks > 0 -> "Частично доступен: ${successfulChecks}/${targets.size} проверок"
