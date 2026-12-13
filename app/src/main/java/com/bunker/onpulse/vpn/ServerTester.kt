@@ -68,7 +68,10 @@ private data class EndpointResult(
     val serverIndex: Int,
     val service: String,
     val elapsedMs: Long?,
-    val failure: String?
+    val failure: String?,
+    val attemptMs: Long? = elapsedMs,
+    val host: String? = null,
+    val failureType: String? = null
 )
 
 object ServerTester {
@@ -281,10 +284,19 @@ object ServerTester {
                         }
                     }.eachCount().entries.sortedByDescending { it.value }
                     .joinToString(",") { "${it.key}:${it.value}" }
+                val byException = failedEndpoints.groupingBy { it.failureType ?: "unknown" }
+                    .eachCount().entries.sortedByDescending { it.value }.take(6)
+                    .joinToString(",") { "${it.key}:${it.value}" }
+                val byHost = failedEndpoints.groupingBy { it.host ?: "unknown" }
+                    .eachCount().entries.sortedByDescending { it.value }.take(6)
+                    .joinToString(",") { "${it.key}:${it.value}" }
+                val slowestFailures = failedEndpoints.sortedByDescending { it.attemptMs ?: 0L }.take(3)
+                    .joinToString("|") { "${it.service}@${it.host}:${it.attemptMs ?: -1}ms" }
                 DiagnosticsLog.warn(
                     "SERVER_TESTER",
                     "HTTP batch summary: failed=${failedEndpoints.size}/${endpointResults.size}; " +
-                        "localProxy=${localProxyFailures}; byService=$byService; byFailure=$byFailure; sample=$sample"
+                        "localProxy=${localProxyFailures}; byService=$byService; byFailure=$byFailure; " +
+                        "byException=$byException; byHost=$byHost; slowest=$slowestFailures; sample=$sample"
                 )
             }
             val allFailedAtLocalProxy = endpointResults.isNotEmpty() &&
@@ -473,7 +485,7 @@ object ServerTester {
     /**
      * Measures a small download through the tested server's own SOCKS port.
      * This is intentionally not the full user-facing speed test: no upload,
-     * no parallel probes, and a hard 512 KiB response limit per eligible node.
+     * no parallel probes, and a hard 256 KiB response limit per eligible node.
      */
     private data class DownloadProbeResult(val mbps: Double?, val failure: String? = null)
 
@@ -531,8 +543,10 @@ object ServerTester {
         proxyPort: Int
     ): EndpointResult {
         var connection: HttpURLConnection? = null
+        val host = runCatching { URL(endpoint).host }.getOrDefault("unknown")
+        val started = System.nanoTime()
+        fun elapsedMs(): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
         return try {
-            val started = System.nanoTime()
             connection = URL(endpoint).openConnection(
                 Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", proxyPort))
             ) as HttpURLConnection
@@ -542,11 +556,35 @@ object ServerTester {
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("User-Agent", "OnPulse-Android/1.0")
             val status = connection.responseCode
-            val elapsed = (System.nanoTime() - started) / 1_000_000
-            if (status in 200..399) EndpointResult(serverIndex, name, elapsed, null)
-            else EndpointResult(serverIndex, name, null, "$name: HTTP $status")
+            val elapsed = elapsedMs()
+            if (status in 200..399) {
+                EndpointResult(serverIndex, name, elapsed, null, attemptMs = elapsed, host = host)
+            } else {
+                EndpointResult(
+                    serverIndex, name, null, "$name: HTTP $status",
+                    attemptMs = elapsed, host = host, failureType = "HTTP_STATUS"
+                )
+            }
         } catch (error: Exception) {
-            EndpointResult(serverIndex, name, null, "$name: ${error.message ?: error.javaClass.simpleName}")
+            val elapsed = elapsedMs()
+            val root = generateSequence(error as Throwable?) { it.cause }.lastOrNull() ?: error
+            val type = if (root !== error) "${error.javaClass.simpleName}/${root.javaClass.simpleName}"
+                else error.javaClass.simpleName
+            val message = buildString {
+                append("$name: ")
+                append(type)
+                append(": ")
+                append(error.message ?: "без описания")
+                if (root !== error && !root.message.isNullOrBlank()) {
+                    append(" [root: ")
+                    append(root.message)
+                    append(']')
+                }
+            }.take(220)
+            EndpointResult(
+                serverIndex, name, null, message,
+                attemptMs = elapsed, host = host, failureType = type
+            )
         } finally {
             runCatching { connection?.disconnect() }
         }
