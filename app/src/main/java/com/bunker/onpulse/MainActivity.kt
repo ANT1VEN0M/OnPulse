@@ -1959,47 +1959,111 @@ private fun ServersPanel(
                         ?: servers.firstOrNull { it.subscriptionId == url }?.subscriptionName
                         ?: if (url == BUNKER_MIX_URL) "🔀 Бункер MIX" else runCatching { URL(url).host }.getOrDefault("Подписка")
                     val disabled = url in disabledSubscriptionUrls
-                    Row(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                            .background(theme.background.copy(alpha = 0.75f)).padding(horizontal = 9.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    var actionsExpanded by remember(url) { mutableStateOf(false) }
+                    Column(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(theme.background.copy(alpha = 0.75f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
                     ) {
-                        DepthIcon("globe", if (disabled) theme.muted else theme.accent, Modifier.size(27.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(displayName, color = theme.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                            Text(if (disabled) "ОТКЛЮЧЕНА · не участвует в авто-выборе" else "АКТИВНА · ${servers.count { it.subscriptionId == url }} серверов",
-                                color = if (disabled) theme.muted else Color(0xFF3FA879), fontSize = 8.sp, maxLines = 2)
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            DepthIcon("globe", if (disabled) theme.muted else theme.accent, Modifier.size(22.dp))
+                            Spacer(Modifier.width(8.dp))
                             Text(
-                                subscriptionUpdatedAt[url]?.let { "Обновлено: ${android.text.format.DateFormat.format("dd.MM HH:mm", it)}" } ?: "Ещё не обновлялась",
-                                color = theme.muted, fontSize = 8.sp, maxLines = 1
+                                displayName,
+                                modifier = Modifier.weight(1f),
+                                color = theme.text,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                softWrap = false
                             )
-                        }
-                        TextButton(
-                            onClick = {
-                                subscriptionRenameDraft = displayName
-                                pendingSubscriptionRename = url
-                            },
-                            enabled = !isLoadingSubscription,
-                            contentPadding = PaddingValues(horizontal = 4.dp)
-                        ) { Text("✎", color = theme.accent, fontSize = 12.sp) }
-                        TextButton(onClick = { onRefreshSubscription(url) }, enabled = !isLoadingSubscription, contentPadding = PaddingValues(horizontal = 5.dp)) {
-                            Text(localizedText("ОБН."), color = theme.accent, fontSize = 9.sp)
-                        }
-                        TextButton(onClick = {
-                            val share = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, url)
+                            Text(
+                                if (disabled) "ВЫКЛ" else "ВКЛ",
+                                color = if (disabled) theme.muted else Color(0xFF3FA879),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Box {
+                                TextButton(
+                                    onClick = { actionsExpanded = true },
+                                    contentPadding = PaddingValues(horizontal = 7.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) { Text("⋮", color = theme.text, fontSize = 20.sp) }
+                                DropdownMenu(
+                                    expanded = actionsExpanded,
+                                    onDismissRequest = { actionsExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Переименовать") },
+                                        onClick = {
+                                            actionsExpanded = false
+                                            subscriptionRenameDraft = displayName
+                                            pendingSubscriptionRename = url
+                                        },
+                                        enabled = !isLoadingSubscription
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Поделиться ссылкой") },
+                                        onClick = {
+                                            actionsExpanded = false
+                                            val share = Intent(Intent.ACTION_SEND).apply {
+                                                type = "text/plain"
+                                                putExtra(Intent.EXTRA_TEXT, url)
+                                            }
+                                            context.startActivity(Intent.createChooser(share, "Поделиться подпиской"))
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text(if (disabled) "Включить подписку" else "Отключить подписку") },
+                                        onClick = {
+                                            actionsExpanded = false
+                                            onToggleSubscription(url)
+                                        },
+                                        enabled = !isLoadingSubscription
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Удалить подписку", color = MaterialTheme.colorScheme.error) },
+                                        onClick = {
+                                            actionsExpanded = false
+                                            pendingSubscriptionRemoval = url
+                                        },
+                                        enabled = !isLoadingSubscription
+                                    )
+                                }
                             }
-                            context.startActivity(Intent.createChooser(share, "Поделиться подпиской"))
-                        }, enabled = true, contentPadding = PaddingValues(horizontal = 5.dp)) {
-                            Text("↗", color = theme.accent, fontSize = 12.sp)
                         }
-                        TextButton(onClick = { onToggleSubscription(url) }, enabled = !isLoadingSubscription, contentPadding = PaddingValues(horizontal = 5.dp)) {
-                            Text(if (disabled) "ВКЛ" else "ВЫКЛ", color = theme.accent, fontSize = 9.sp)
-                        }
-                        TextButton(onClick = { pendingSubscriptionRemoval = url }, enabled = !isLoadingSubscription, contentPadding = PaddingValues(horizontal = 5.dp)) {
-                            Text(localizedText("УДАЛИТЬ"), color = theme.accent, fontSize = 9.sp)
+                        Spacer(Modifier.height(3.dp))
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "${servers.count { it.subscriptionId == url }} серверов",
+                                color = theme.muted,
+                                fontSize = 9.sp,
+                                maxLines = 1
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                subscriptionUpdatedAt[url]?.let { "Обновлено ${android.text.format.DateFormat.format("dd.MM HH:mm", it)}" } ?: "Ещё не обновлялась",
+                                modifier = Modifier.weight(1f),
+                                color = theme.muted,
+                                fontSize = 9.sp,
+                                maxLines = 1
+                            )
+                            TextButton(
+                                onClick = { onRefreshSubscription(url) },
+                                enabled = !isLoadingSubscription,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("↻ Обновить", color = theme.accent, fontSize = 10.sp)
+                            }
                         }
                     }
                     Spacer(Modifier.height(6.dp))
