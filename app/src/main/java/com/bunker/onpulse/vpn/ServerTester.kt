@@ -349,11 +349,11 @@ object ServerTester {
         } finally {
             executor.shutdownNow()
             speedExecutor.shutdownNow()
-            // Do not stop/restart the native engine while HTTP workers may still
-            // hold SOCKS connections. Await their actual termination, not just
-            // the shutdownNow() request.
+            // Do not stop/restart the native engine while probe workers may still
+            // hold SOCKS connections. Await both pools, not just shutdownNow().
             val workersTerminated = runCatching { executor.awaitTermination(6, TimeUnit.SECONDS) }.getOrDefault(false)
-            DiagnosticsLog.info("SERVER_TESTER", "HTTP worker shutdown complete=$workersTerminated; engineStarted=$engineStarted")
+            val speedWorkersTerminated = runCatching { speedExecutor.awaitTermination(6, TimeUnit.SECONDS) }.getOrDefault(false)
+            DiagnosticsLog.info("SERVER_TESTER", "HTTP worker shutdown complete=$workersTerminated; speed worker shutdown complete=$speedWorkersTerminated; engineStarted=$engineStarted")
             if (engineStarted) {
                 // A failed native stop must abort the whole scan. Native state=false
                 // alone is insufficient: verify that this batch released every
