@@ -527,11 +527,15 @@ object ServerTester {
     }
 
     private fun isLocalProxyFailure(message: String): Boolean {
+        // A generic "connection reset/refused" can come from the remote
+        // destination or an exit node. Do not label it as a local SOCKS fault.
+        // The probe listener itself is checked with a SOCKS5 handshake after
+        // every server's HTTP checks, so only explicit loopback/SOCKS errors
+        // belong in this diagnostic bucket.
         val value = message.lowercase()
         return listOf(
-            "127.0.0.1", "localhost", "socks", "proxy",
-            "connection refused", "connection reset",
-            "failed to connect", "no route to host"
+            "127.0.0.1", "localhost", "socks", "local proxy",
+            "failed to connect to /127.", "connect to 127."
         ).any(value::contains)
     }
 
