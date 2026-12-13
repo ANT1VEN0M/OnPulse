@@ -2327,8 +2327,8 @@ private fun ServiceChecksPanel(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("ФИЛЬТР СКОРОСТИ ДЛЯ AUTO", color = theme.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Замер скачивания через прошедшие серверы · до 256 КБ на узел", color = theme.muted, fontSize = 9.sp, lineHeight = 13.sp)
+                    Text("ОТБОР ПО ПРОПУСКНОЙ СПОСОБНОСТИ СЕРВЕРОВ", color = theme.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("В Auto попадут только серверы, достигшие выбранной скорости скачивания.", color = theme.muted, fontSize = 9.sp, lineHeight = 13.sp)
                 }
                 Switch(checked = speedFilterEnabled, onCheckedChange = onSpeedFilterEnabledChange)
             }
