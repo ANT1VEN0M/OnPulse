@@ -1,9 +1,8 @@
 name: Android CI
 on:
+  # Run Android CI on every branch so feature-branch PRs are tested too.
   push:
-    branches: [ main ]
   pull_request:
-    branches: [ main ]
   workflow_dispatch:
 permissions:
   contents: read
