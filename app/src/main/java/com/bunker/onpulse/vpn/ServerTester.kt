@@ -352,6 +352,33 @@ object ServerTester {
                 }
             }
             speedFutures.values.forEach { if (!it.isDone) it.cancel(true) }
+
+            // Diagnostic-only sequential retries: all primary HTTP requests and
+            // bounded speed probes have completed. Recheck a small, deterministic
+            // sample one at a time through the same per-server SOCKS listeners.
+            // Retry outcomes are logged only and NEVER alter server eligibility.
+            val retryCandidates = failedEndpoints
+                .distinctBy { "${it.serverIndex}:${it.service}" }
+                .sortedWith(compareBy<EndpointResult> { it.serverIndex }.thenBy { it.service })
+                .take(12)
+            if (retryCandidates.isNotEmpty()) {
+                val retrySummary = retryCandidates.map { original ->
+                    val retry = checkEndpoint(
+                        original.serverIndex,
+                        original.service,
+                        targets.firstOrNull { it.name == original.service }?.url
+                            ?: return@map "${original.serverIndex + 1}/${original.service}:SKIP_NO_TARGET",
+                        20000 + original.serverIndex
+                    )
+                    val outcome = if (retry.failure == null) "PASS" else
+                        (retry.failureType ?: "FAIL").replace('|', '/').replace(';', '/')
+                    "${original.serverIndex + 1}/${original.service}:primary=${original.failureType ?: "FAIL"},sequential=$outcome,${retry.attemptMs ?: -1}ms"
+                }.joinToString("|")
+                DiagnosticsLog.info(
+                    "SERVER_TESTER",
+                    "Sequential diagnostic recheck count=${retryCandidates.size}; results=$retrySummary"
+                )
+            }
             return finalizedResults
         } catch (error: Exception) {
             DiagnosticsLog.error("SERVER_TESTER", "Probe batch failed", error)
