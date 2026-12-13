@@ -333,6 +333,8 @@ class MainActivity : ComponentActivity() {
     private var importMessage by mutableStateOf<String?>(null)
     private var testResults by mutableStateOf<Map<String, ServerTestResult>>(emptyMap())
     private var serviceTargets by mutableStateOf(ServiceCheckTarget.defaults)
+    private var speedFilterEnabled by mutableStateOf(false)
+    private var minimumDownloadMbps by mutableStateOf(3.0)
     private var splitTunnelMode by mutableStateOf("all")
     private var splitTunnelPackages by mutableStateOf<Set<String>>(emptySet())
     private var installedLauncherApps by mutableStateOf<List<SplitTunnelApp>>(emptyList())
@@ -421,6 +423,8 @@ class MainActivity : ComponentActivity() {
         customAccentHex = prefs.getString("custom_accent_hex", "#E0444E") ?: "#E0444E"
         wallpaperUri = prefs.getString("wallpaper_uri", null)?.let { runCatching { Uri.parse(it) }.getOrNull() }
         serviceTargets = loadServiceTargets(prefs)
+        speedFilterEnabled = prefs.getBoolean("auto_speed_filter_enabled", false)
+        minimumDownloadMbps = prefs.getFloat("auto_min_download_mbps", 3f).toDouble().coerceIn(1.0, 20.0)
         splitTunnelMode = prefs.getString("split_tunnel_mode", "all") ?: "all"
         splitTunnelPackages = prefs.getStringSet("split_tunnel_packages", emptySet())?.toSet().orEmpty()
         probeUrl = prefs.getString("server_probe_url", "https://www.gstatic.com/generate_204") ?: "https://www.gstatic.com/generate_204"
@@ -499,6 +503,18 @@ class MainActivity : ComponentActivity() {
                     serviceTargets = updated
                     testResults = emptyMap()
                     saveServiceTargets(prefs, updated)
+                },
+                speedFilterEnabled = speedFilterEnabled,
+                minimumDownloadMbps = minimumDownloadMbps,
+                onSpeedFilterEnabledChange = { enabled ->
+                    speedFilterEnabled = enabled
+                    testResults = emptyMap()
+                    prefs.edit().putBoolean("auto_speed_filter_enabled", enabled).apply()
+                },
+                onMinimumDownloadMbpsChange = { value ->
+                    minimumDownloadMbps = value.coerceIn(1.0, 20.0)
+                    testResults = emptyMap()
+                    prefs.edit().putFloat("auto_min_download_mbps", minimumDownloadMbps.toFloat()).apply()
                 },
                 splitTunnelMode = splitTunnelMode,
                 splitTunnelPackages = splitTunnelPackages,
@@ -1067,7 +1083,11 @@ class MainActivity : ComponentActivity() {
             return
         }
         isTestingServers = true
-        DiagnosticsLog.info("SERVER_CHECK", "Starting scan: candidates=${candidates.size}, targets=${selectedTargets.size}, autoConnect=$autoConnect")
+        val speedThreshold = if (speedFilterEnabled) minimumDownloadMbps else null
+        DiagnosticsLog.info(
+            "SERVER_CHECK",
+            "Starting scan: candidates=${candidates.size}, targets=${selectedTargets.size}, autoConnect=$autoConnect, speedThresholdMbps=${speedThreshold ?: "off"}"
+        )
         // The probe batch owns the process-wide libXray instance just like a live VPN session.
         // Lock it before leaving the UI thread so START cannot race the scan.
         VpnStatus.setEngineBusy(true)
@@ -1082,7 +1102,8 @@ class MainActivity : ComponentActivity() {
                     onProgress = { status -> VpnStatus.update(status, false) },
                     onServerResult = { result ->
                         runOnUiThread { testResults = testResults + (result.server.id to result) }
-                    }
+                    },
+                    minimumDownloadMbps = speedThreshold
                 )
                 // ServerTester returns only after its probe Xray has been stopped.
                 // Verify native state before releasing the shared engine lock.
@@ -1095,7 +1116,7 @@ class MainActivity : ComponentActivity() {
                 val eligible = passed.filter { it.passed && it.averageMs != Long.MAX_VALUE }
                     .sortedBy { it.averageMs }
                 val ranking = eligible.take(5).joinToString(" | ") { result ->
-                    "${result.server.name}: ${result.averageMs}ms"
+                    "${result.server.name}: ${result.averageMs}ms" + (result.downloadMbps?.let { " / ${"%.2f".format(java.util.Locale.ROOT, it)}Mbps" } ?: "")
                 }
                 DiagnosticsLog.info(
                     "AUTO_SELECT",
@@ -1204,6 +1225,10 @@ private fun OnPulseApp(
     testResults: Map<String, ServerTestResult>,
     serviceTargets: List<ServiceCheckTarget>,
     onServiceTargetsChange: (List<ServiceCheckTarget>) -> Unit,
+    speedFilterEnabled: Boolean,
+    minimumDownloadMbps: Double,
+    onSpeedFilterEnabledChange: (Boolean) -> Unit,
+    onMinimumDownloadMbpsChange: (Double) -> Unit,
     splitTunnelMode: String,
     splitTunnelPackages: Set<String>,
     installedLauncherApps: List<SplitTunnelApp>,
@@ -1383,7 +1408,11 @@ private fun OnPulseApp(
                                             onLanguageChange = onLanguageChange
                                         )
                                         Spacer(Modifier.height(26.dp))
-                                        ServiceChecksPanel(theme, serviceTargets, onServiceTargetsChange)
+                                        ServiceChecksPanel(
+                                            theme, serviceTargets, onServiceTargetsChange,
+                                            speedFilterEnabled, minimumDownloadMbps,
+                                            onSpeedFilterEnabledChange, onMinimumDownloadMbpsChange
+                                        )
                                         UpdatePanel(theme)
                                     }
                                 }
@@ -2211,7 +2240,11 @@ private fun ServersPanel(
 private fun ServiceChecksPanel(
     theme: PulseTheme,
     targets: List<ServiceCheckTarget>,
-    onTargetsChange: (List<ServiceCheckTarget>) -> Unit
+    onTargetsChange: (List<ServiceCheckTarget>) -> Unit,
+    speedFilterEnabled: Boolean,
+    minimumDownloadMbps: Double,
+    onSpeedFilterEnabledChange: (Boolean) -> Unit,
+    onMinimumDownloadMbpsChange: (Double) -> Unit
 ) {
     var customName by remember { mutableStateOf("") }
     var customUrl by remember { mutableStateOf("") }
@@ -2220,7 +2253,40 @@ private fun ServiceChecksPanel(
     Column(Modifier.fillMaxWidth()) {
         Text(localizedText("СЕРВИСЫ ПРОВЕРКИ"), color = theme.text, fontSize = 22.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(7.dp))
-        Text(localizedText("Выбери сайты для проверки через VPN. Сервер считается доступным, если отвечает хотя бы один выбранный сервис."), color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Text(localizedText("Выбери сайты для проверки через VPN. Сервер допускается к Auto, только если проходят все включённые проверки."), color = theme.muted, fontSize = 12.sp, lineHeight = 18.sp)
+        Spacer(Modifier.height(14.dp))
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                .background(theme.surface.copy(alpha = 0.96f))
+                .border(1.dp, theme.muted.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
+                .padding(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("ФИЛЬТР СКОРОСТИ ДЛЯ AUTO", color = theme.text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Замер скачивания через прошедшие серверы · до 256 КБ на узел", color = theme.muted, fontSize = 9.sp, lineHeight = 13.sp)
+                }
+                Switch(checked = speedFilterEnabled, onCheckedChange = onSpeedFilterEnabledChange)
+            }
+            if (speedFilterEnabled) {
+                Spacer(Modifier.height(7.dp))
+                Text("МИНИМУМ СКОРОСТИ СКАЧИВАНИЯ", color = theme.muted, fontSize = 9.sp)
+                Spacer(Modifier.height(5.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    listOf(listOf(1.0, 3.0, 5.0), listOf(10.0, 20.0)).forEach { rowValues ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            rowValues.forEach { value ->
+                                FilterChip(
+                                    selected = minimumDownloadMbps == value,
+                                    onClick = { onMinimumDownloadMbpsChange(value) },
+                                    label = { Text("${value.toInt()} Мбит", fontSize = 9.sp) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(14.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("ВКЛЮЧЕНО: ${targets.count { it.enabled }} ИЗ ${targets.size}", color = theme.accent, fontSize = 10.sp, letterSpacing = 1.sp)

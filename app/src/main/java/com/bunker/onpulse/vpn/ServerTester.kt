@@ -10,6 +10,7 @@ import java.net.URL
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 data class ServiceCheckTarget(
@@ -58,18 +59,23 @@ data class ServerTestResult(
     val passed: Boolean,
     val averageMs: Long,
     val detail: String,
-    val serviceResults: Map<String, Boolean> = emptyMap()
+    val serviceResults: Map<String, Boolean> = emptyMap(),
+    val downloadMbps: Double? = null,
+    val downloadFailure: String? = null
 )
 
 private data class EndpointResult(
     val serverIndex: Int,
     val service: String,
     val elapsedMs: Long?,
-    val failure: String?
+    val failure: String?,
+    val attemptMs: Long? = elapsedMs,
+    val host: String? = null,
+    val failureType: String? = null
 )
 
 object ServerTester {
-    private const val MAX_PARALLEL_REQUESTS = 16
+    private const val MAX_PARALLEL_REQUESTS = 48
 
     // Keep each native Xray instance deliberately small. Thousands of
     // simultaneous inbounds make libXray unstable on some Android devices.
@@ -79,11 +85,12 @@ object ServerTester {
         servers: List<ServerConfig>,
         targets: List<ServiceCheckTarget>,
         onProgress: (String) -> Unit,
-        onServerResult: (ServerTestResult) -> Unit = {}
+        onServerResult: (ServerTestResult) -> Unit = {},
+        minimumDownloadMbps: Double? = null
     ): List<ServerTestResult> = XrayEngine.withLifecycleLock {
         DiagnosticsLog.info("SERVER_TESTER", "Lifecycle lock acquired; servers=${servers.size}, targets=${targets.size}")
         try {
-            testAllLocked(servers, targets, onProgress, onServerResult)
+            testAllLocked(servers, targets, onProgress, onServerResult, minimumDownloadMbps?.takeIf { it > 0.0 })
         } catch (error: Throwable) {
             DiagnosticsLog.error("SERVER_TESTER", "Full scan aborted", error)
             throw error
@@ -96,7 +103,8 @@ object ServerTester {
         servers: List<ServerConfig>,
         targets: List<ServiceCheckTarget>,
         onProgress: (String) -> Unit,
-        onServerResult: (ServerTestResult) -> Unit = {}
+        onServerResult: (ServerTestResult) -> Unit = {},
+        minimumDownloadMbps: Double? = null
     ): List<ServerTestResult> {
         if (servers.isEmpty() || targets.isEmpty()) return emptyList()
 
@@ -111,7 +119,7 @@ object ServerTester {
                 "Пакет ${chunkIndex + 1}/${chunks.size} · серверов в пакете: ${chunk.size} · " +
                     "готово: $finishedServers/${servers.size}"
             )
-            val chunkResults = runProbeChunk(chunk, targets) { done, total ->
+            val chunkResults = runProbeChunk(chunk, targets, minimumDownloadMbps) { done, total ->
                 onProgress(
                     "Пакет ${chunkIndex + 1}/${chunks.size} · " +
                         "серверов готово: $done/${chunk.size} · " +
@@ -132,10 +140,14 @@ object ServerTester {
     private fun runProbeChunk(
         servers: List<ServerConfig>,
         targets: List<ServiceCheckTarget>,
+        minimumDownloadMbps: Double?,
         onProgress: (Int, Int) -> Unit
     ): List<ServerTestResult> {
+        val batchStartedNanos = System.nanoTime()
         val results = mutableListOf<ServerTestResult>()
         val executor = Executors.newFixedThreadPool(MAX_PARALLEL_REQUESTS)
+        val speedExecutor = Executors.newFixedThreadPool(3)
+        val speedFutures = mutableMapOf<Int, Future<DownloadProbeResult>>()
         var engineStarted = false
         try {
             // A previous native run may report stopped before Android has released
@@ -162,7 +174,7 @@ object ServerTester {
             // Mark cleanup as required before invoking native start: runXray may
             // partially start and then fail its state confirmation.
             engineStarted = true
-            DiagnosticsLog.info("SERVER_TESTER", "Starting probe Xray; validServers=$validServerCount, requests=$totalRequests")
+            DiagnosticsLog.info("SERVER_TESTER", "Starting probe Xray; validServers=$validServerCount/${servers.size}, rejected=${batch.errors.size}, requests=$totalRequests, httpWorkers=$MAX_PARALLEL_REQUESTS")
             XrayEngine.startProbeBatch(batch.config)
             DiagnosticsLog.info("SERVER_TESTER", "Probe Xray start returned; waiting for SOCKS listeners")
             waitForProbeListeners(batch.validIndices)
@@ -214,12 +226,25 @@ object ServerTester {
                         // Partial results remain visible in the server list, but are
                         // not eligible for automatic connection.
                         val successfulChecks = times.size
-                        val passed = successfulChecks == targets.size
+                        val servicesPassed = successfulChecks == targets.size
+                        // Throughput is measured only after all selected service checks pass.
+                        // Probes are deliberately sequential and capped at 512 KiB per server.
+                        if (servicesPassed && minimumDownloadMbps != null) {
+                            // Run up to three tiny downloads concurrently while HTTP results are collected.
+                            speedFutures[endpoint.serverIndex] = speedExecutor.submit(Callable { measureDownloadMbps(port) })
+                        }
+                        val downloadMbps: Double? = null
+                        val downloadFailure: String? = null
+                        val speedPassed = minimumDownloadMbps == null
+                        val passed = servicesPassed && speedPassed
                         val detail = when {
-                            successfulChecks == targets.size -> "Все сервисы доступны"
-                            successfulChecks > 0 -> "Частично доступен: ${successfulChecks}/${targets.size} проверок"
-                            else -> failures.joinToString("; ") { it.failure.orEmpty() }
+                            !servicesPassed && successfulChecks > 0 ->
+                                "Частично доступен: ${successfulChecks}/${targets.size} проверок"
+                            !servicesPassed -> failures.joinToString("; ") { it.failure.orEmpty() }
                                 .ifBlank { "Нет успешных ответов" }
+                            minimumDownloadMbps != null ->
+                                "Сервисы доступны · ожидается замер скорости"
+                            else -> "Все сервисы доступны"
                         }
                         results.add(
                             ServerTestResult(
@@ -227,7 +252,9 @@ object ServerTester {
                                 passed = passed,
                                 averageMs = if (times.isNotEmpty()) times.average().toLong() else Long.MAX_VALUE,
                                 detail = detail,
-                                serviceResults = serviceResults
+                                serviceResults = serviceResults,
+                                downloadMbps = downloadMbps,
+                                downloadFailure = downloadFailure
                             )
                         )
                         completedServers++
@@ -243,10 +270,33 @@ object ServerTester {
             if (failedEndpoints.isNotEmpty()) {
                 val localProxyFailures = failedEndpoints.count { isLocalProxyFailure(it.failure.orEmpty()) }
                 val sample = failedEndpoints.first().failure.orEmpty().take(180)
+                val byService = failedEndpoints.groupingBy { it.service }.eachCount()
+                    .entries.sortedByDescending { it.value }
+                    .joinToString(",") { "${it.key}:${it.value}" }
+                val byFailure = failedEndpoints.mapNotNull { it.failure }
+                    .groupingBy { message ->
+                        when {
+                            message.contains("timeout", true) || message.contains("timed out", true) -> "timeout"
+                            message.contains("connection closed", true) -> "connection_closed"
+                            message.contains("refused", true) -> "connection_refused"
+                            message.contains("HTTP ", true) -> "http_status"
+                            else -> "other"
+                        }
+                    }.eachCount().entries.sortedByDescending { it.value }
+                    .joinToString(",") { "${it.key}:${it.value}" }
+                val byException = failedEndpoints.groupingBy { it.failureType ?: "unknown" }
+                    .eachCount().entries.sortedByDescending { it.value }.take(6)
+                    .joinToString(",") { "${it.key}:${it.value}" }
+                val byHost = failedEndpoints.groupingBy { it.host ?: "unknown" }
+                    .eachCount().entries.sortedByDescending { it.value }.take(6)
+                    .joinToString(",") { "${it.key}:${it.value}" }
+                val slowestFailures = failedEndpoints.sortedByDescending { it.attemptMs ?: 0L }.take(3)
+                    .joinToString("|") { "${it.service}@${it.host}:${it.attemptMs ?: -1}ms" }
                 DiagnosticsLog.warn(
                     "SERVER_TESTER",
                     "HTTP batch summary: failed=${failedEndpoints.size}/${endpointResults.size}; " +
-                        "localProxy=${localProxyFailures}; sample=$sample"
+                        "localProxy=${localProxyFailures}; byService=$byService; byFailure=$byFailure; " +
+                        "byException=$byException; byHost=$byHost; slowest=$slowestFailures; sample=$sample"
                 )
             }
             val allFailedAtLocalProxy = endpointResults.isNotEmpty() &&
@@ -256,7 +306,39 @@ object ServerTester {
                     "Все запросы упёрлись в локальный SOCKS-прокси. Результаты пакета отброшены."
                 )
             }
-            return results
+            // Use one shared 4.5s deadline for the whole batch. Calling get(4500)
+            // separately for every server serializes the timeout and can add tens
+            // of seconds when several routes stall. The probes themselves still
+            // run concurrently (3 workers); unfinished probes are cancelled.
+            val speedDeadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(4500)
+            val finalizedResults = results.map { result ->
+                val serverIndex = servers.indexOf(result.server)
+                val future = speedFutures[serverIndex]
+                if (minimumDownloadMbps == null || future == null || !result.serviceResults.values.all { it }) {
+                    result
+                } else {
+                    val probe = try {
+                        val remainingNanos = speedDeadlineNanos - System.nanoTime()
+                        if (remainingNanos <= 0L) throw java.util.concurrent.TimeoutException("batch speed deadline")
+                        future.get(remainingNanos, TimeUnit.NANOSECONDS)
+                    } catch (error: Exception) {
+                        future.cancel(true)
+                        DownloadProbeResult(null, "timeout: ${error.javaClass.simpleName}")
+                    }
+                    val mbps = probe.mbps
+                    val failure = probe.failure
+                    val passedSpeed = mbps != null && mbps >= minimumDownloadMbps
+                    val detail = when {
+                        mbps == null -> "Замер скорости не удался: ${failure ?: "неизвестная ошибка"}"
+                        !passedSpeed -> "Скорость ниже порога: %.2f из %.2f Мбит/с".format(java.util.Locale.ROOT, mbps, minimumDownloadMbps)
+                        else -> "Все сервисы доступны · %.2f Мбит/с".format(java.util.Locale.ROOT, mbps)
+                    }
+                    DiagnosticsLog.info("SERVER_SPEED", "${result.server.name}: ${mbps?.let { "%.2f".format(java.util.Locale.ROOT, it) } ?: "failed ($failure)"} Mbps; threshold=$minimumDownloadMbps")
+                    result.copy(passed = passedSpeed, detail = detail, downloadMbps = mbps, downloadFailure = failure)
+                }
+            }
+            speedFutures.values.forEach { if (!it.isDone) it.cancel(true) }
+            return finalizedResults
         } catch (error: Exception) {
             DiagnosticsLog.error("SERVER_TESTER", "Probe batch failed", error)
             throw IllegalStateException(
@@ -266,6 +348,7 @@ object ServerTester {
             )
         } finally {
             executor.shutdownNow()
+            speedExecutor.shutdownNow()
             // Do not stop/restart the native engine while HTTP workers may still
             // hold SOCKS connections. Await their actual termination, not just
             // the shutdownNow() request.
@@ -282,6 +365,8 @@ object ServerTester {
                 }
                 waitForProbeListenersClosed(servers.indices)
                 DiagnosticsLog.info("SERVER_TESTER", "Probe Xray stopped and local listeners released")
+                val batchElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - batchStartedNanos)
+                DiagnosticsLog.info("SERVER_TESTER", "Batch duration=${batchElapsedMs}ms; httpWorkers=$MAX_PARALLEL_REQUESTS; servers=${servers.size}; targets=${targets.size}")
             }
             check(workersTerminated) {
                 "HTTP-потоки проверки не завершились за 6 секунд; повторный запуск Xray заблокирован."
@@ -397,6 +482,50 @@ object ServerTester {
         }
     }
 
+    /**
+     * Measures a small download through the tested server's own SOCKS port.
+     * This is intentionally not the full user-facing speed test: no upload,
+     * no parallel probes, and a hard 256 KiB response limit per eligible node.
+     */
+    private data class DownloadProbeResult(val mbps: Double?, val failure: String? = null)
+
+    /** Short bounded download probe: no upload, no retries, 256 KiB maximum. */
+    private fun measureDownloadMbps(proxyPort: Int): DownloadProbeResult {
+        var connection: HttpURLConnection? = null
+        return try {
+            val started = System.nanoTime()
+            connection = URL("https://speed.cloudflare.com/__down?bytes=262144").openConnection(
+                Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", proxyPort))
+            ) as HttpURLConnection
+            connection.requestMethod = "GET"
+            connection.connectTimeout = 1800
+            connection.readTimeout = 3500
+            connection.instanceFollowRedirects = false
+            connection.setRequestProperty("User-Agent", "OnPulse-Android/1.0")
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            val status = connection.responseCode
+            if (status !in 200..299) return DownloadProbeResult(null, "HTTP $status")
+            var received = 0L
+            val buffer = ByteArray(16 * 1024)
+            connection.inputStream.use { input ->
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    received += count
+                    if (received > 262144L) return DownloadProbeResult(null, "ответ больше лимита 256 КБ")
+                }
+            }
+            val elapsedNanos = System.nanoTime() - started
+            if (received <= 0L) DownloadProbeResult(null, "пустой ответ")
+            else if (elapsedNanos <= 0L) DownloadProbeResult(null, "некорректное время замера")
+            else DownloadProbeResult(received * 8.0 / (elapsedNanos / 1_000_000_000.0) / 1_000_000.0)
+        } catch (error: Exception) {
+            DownloadProbeResult(null, "${error.javaClass.simpleName}: ${error.message ?: "без описания"}".take(160))
+        } finally {
+            runCatching { connection?.disconnect() }
+        }
+    }
+
     private fun isLocalProxyFailure(message: String): Boolean {
         val value = message.lowercase()
         return listOf(
@@ -414,8 +543,10 @@ object ServerTester {
         proxyPort: Int
     ): EndpointResult {
         var connection: HttpURLConnection? = null
+        val host = runCatching { URL(endpoint).host }.getOrDefault("unknown")
+        val started = System.nanoTime()
+        fun elapsedMs(): Long = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
         return try {
-            val started = System.nanoTime()
             connection = URL(endpoint).openConnection(
                 Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", proxyPort))
             ) as HttpURLConnection
@@ -425,11 +556,35 @@ object ServerTester {
             connection.instanceFollowRedirects = false
             connection.setRequestProperty("User-Agent", "OnPulse-Android/1.0")
             val status = connection.responseCode
-            val elapsed = (System.nanoTime() - started) / 1_000_000
-            if (status in 200..399) EndpointResult(serverIndex, name, elapsed, null)
-            else EndpointResult(serverIndex, name, null, "$name: HTTP $status")
+            val elapsed = elapsedMs()
+            if (status in 200..399) {
+                EndpointResult(serverIndex, name, elapsed, null, attemptMs = elapsed, host = host)
+            } else {
+                EndpointResult(
+                    serverIndex, name, null, "$name: HTTP $status",
+                    attemptMs = elapsed, host = host, failureType = "HTTP_STATUS"
+                )
+            }
         } catch (error: Exception) {
-            EndpointResult(serverIndex, name, null, "$name: ${error.message ?: error.javaClass.simpleName}")
+            val elapsed = elapsedMs()
+            val root = generateSequence(error as Throwable?) { it.cause }.lastOrNull() ?: error
+            val type = if (root !== error) "${error.javaClass.simpleName}/${root.javaClass.simpleName}"
+                else error.javaClass.simpleName
+            val message = buildString {
+                append("$name: ")
+                append(type)
+                append(": ")
+                append(error.message ?: "без описания")
+                if (root !== error && !root.message.isNullOrBlank()) {
+                    append(" [root: ")
+                    append(root.message)
+                    append(']')
+                }
+            }.take(220)
+            EndpointResult(
+                serverIndex, name, null, message,
+                attemptMs = elapsed, host = host, failureType = type
+            )
         } finally {
             runCatching { connection?.disconnect() }
         }
