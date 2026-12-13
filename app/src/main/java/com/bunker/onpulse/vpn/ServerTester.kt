@@ -354,6 +354,12 @@ object ServerTester {
             val workersTerminated = runCatching { executor.awaitTermination(6, TimeUnit.SECONDS) }.getOrDefault(false)
             val speedWorkersTerminated = runCatching { speedExecutor.awaitTermination(6, TimeUnit.SECONDS) }.getOrDefault(false)
             DiagnosticsLog.info("SERVER_TESTER", "HTTP worker shutdown complete=$workersTerminated; speed worker shutdown complete=$speedWorkersTerminated; engineStarted=$engineStarted")
+            // Never stop/restart Xray while either pool may still own a SOCKS connection.
+            // If a worker ignores interruption, abort this scan and let the next preflight
+            // perform native cleanup instead of racing an active worker.
+            check(workersTerminated && speedWorkersTerminated) {
+                "Потоки проверки не завершились за 6 секунд (HTTP=$workersTerminated, speed=$speedWorkersTerminated); остановка Xray отменена."
+            }
             if (engineStarted) {
                 // A failed native stop must abort the whole scan. Native state=false
                 // alone is insufficient: verify that this batch released every
@@ -367,9 +373,6 @@ object ServerTester {
                 DiagnosticsLog.info("SERVER_TESTER", "Probe Xray stopped and local listeners released")
                 val batchElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - batchStartedNanos)
                 DiagnosticsLog.info("SERVER_TESTER", "Batch duration=${batchElapsedMs}ms; httpWorkers=$MAX_PARALLEL_REQUESTS; servers=${servers.size}; targets=${targets.size}")
-            }
-            check(workersTerminated) {
-                "HTTP-потоки проверки не завершились за 6 секунд; повторный запуск Xray заблокирован."
             }
         }
     }
