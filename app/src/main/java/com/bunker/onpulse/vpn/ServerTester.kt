@@ -290,13 +290,27 @@ object ServerTester {
                 val byHost = failedEndpoints.groupingBy { it.host ?: "unknown" }
                     .eachCount().entries.sortedByDescending { it.value }.take(6)
                     .joinToString(",") { "${it.key}:${it.value}" }
+                // Aggregate failures by the actual candidate node as well as by host.
+                // This distinguishes exit-specific filtering from destination-wide failures
+                // without logging raw share links, credentials, UUIDs, or server addresses.
+                val byServer = failedEndpoints.groupBy { it.serverIndex }
+                    .entries.sortedByDescending { it.value.size }.take(12)
+                    .joinToString("|") { (index, failures) ->
+                        val server = servers.getOrNull(index)
+                        val causes = failures.groupingBy {
+                            "${it.service}:${it.failureType ?: "unknown"}@${it.host ?: "unknown"}"
+                        }.eachCount().entries.sortedByDescending { it.value }.take(5)
+                            .joinToString(",") { "${it.key}x${it.value}" }
+                        "${server?.protocol ?: "?"}:${server?.name ?: "server#${index + 1}"}[${failures.size}]{$causes}"
+                    }.take(1800)
                 val slowestFailures = failedEndpoints.sortedByDescending { it.attemptMs ?: 0L }.take(3)
                     .joinToString("|") { "${it.service}@${it.host}:${it.attemptMs ?: -1}ms" }
                 DiagnosticsLog.warn(
                     "SERVER_TESTER",
                     "HTTP batch summary: failed=${failedEndpoints.size}/${endpointResults.size}; " +
                         "localProxy=${localProxyFailures}; byService=$byService; byFailure=$byFailure; " +
-                        "byException=$byException; byHost=$byHost; slowest=$slowestFailures; sample=$sample"
+                        "byException=$byException; byHost=$byHost; byServer=$byServer; " +
+                        "slowest=$slowestFailures; sample=$sample"
                 )
             }
             val allFailedAtLocalProxy = endpointResults.isNotEmpty() &&
