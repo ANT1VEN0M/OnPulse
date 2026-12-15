@@ -162,6 +162,7 @@ private val turkish = mapOf(
     "НАСТРОИТЬ" to "AYARLA", "ПОЗЖЕ" to "SONRA",
     "СЕРВЕР ВЫХОДА" to "ÇIKIŞ SUNUCUSU", "АВТОВЫБОР ЛУЧШЕГО СЕРВЕРА" to "EN İYİ SUNUCUYU OTOMATİK SEÇ",
     "ЗАЩИЩЁННЫЙ ТУННЕЛЬ ПОДНЯТ" to "GÜVENLİ TÜNEL AKTİF",
+    "СОХРАНИТЬ ЛОГИ В TXT" to "GÜNLÜKLERİ TXT OLARAK KAYDET",
     "СКОПИРОВАТЬ ЛОГИ ДИАГНОСТИКИ" to "TANI GÜNLÜKLERİNİ KOPYALA",
     "Измерение через активный VPN-туннель" to "Etkin VPN tüneli üzerinden test",
     "Сначала подключи VPN — иначе измерение будет не через туннель." to "Testin tünel üzerinden yapılması için önce VPN'e bağlan.",
