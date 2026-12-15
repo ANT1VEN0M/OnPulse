@@ -329,6 +329,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private var pendingConfig: String? = null
+    private var pendingDiagnosticsExport: String? = null
     @Volatile private var isTestingServers = false
     private var importMessage by mutableStateOf<String?>(null)
     private var testResults by mutableStateOf<Map<String, ServerTestResult>>(emptyMap())
@@ -368,6 +369,24 @@ class MainActivity : ComponentActivity() {
                     importMessage = "Добавлено серверов: ${merged.size - oldCount}. Всего: ${merged.size}"
                 }
             }.onFailure { importMessage = "Ошибка импорта: ${it.message ?: "неизвестная ошибка"}" }
+        }
+    }
+    private val diagnosticsFileCreator = registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri: Uri? ->
+        val report = pendingDiagnosticsExport
+        pendingDiagnosticsExport = null
+        if (uri != null && report != null) {
+            runCatching {
+                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(report) }
+                    ?: error("Не удалось открыть выбранный файл")
+            }.onSuccess {
+                DiagnosticsLog.info("DIAGNOSTICS", "TXT report saved (${report.length} chars)")
+                VpnStatus.update("Диагностический TXT-файл сохранён.", false)
+            }.onFailure { error ->
+                DiagnosticsLog.error("DIAGNOSTICS", "TXT export failed", error)
+                VpnStatus.update("Не удалось сохранить TXT: ${error.message ?: "ошибка записи"}", false)
+            }
+        } else if (uri == null) {
+            VpnStatus.update("Сохранение логов отменено.", false)
         }
     }
     private val wallpaperPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -542,6 +561,7 @@ class MainActivity : ComponentActivity() {
                 speedTestResult = speedTestResult,
                 crashReportAvailable = crashReportAvailable,
                 onCopyCrashReport = ::copyCrashReport,
+                onSaveDiagnostics = ::saveDiagnosticsReport,
                 onServerSelected = {
                     selectedServerId = it
                     getSharedPreferences("onpulse_ui", MODE_PRIVATE).edit().putString("selected_server_id", it).apply()
@@ -628,14 +648,23 @@ class MainActivity : ComponentActivity() {
      * the whole app process, so this is the reliable in-app way to collect the
      * tombstone/trace on the next launch without asking the user for logcat.
      */
-    private fun copyCrashReport() {
+    private fun buildDiagnosticsReport(): String {
         val prefs = getSharedPreferences("onpulse_diagnostics", MODE_PRIVATE)
         val crash = prefs.getString("last_crash_report", "").orEmpty()
-        val report = DiagnosticsLog.export(this, crash, CrashLogCollector.readPrevious(this))
+        return DiagnosticsLog.export(this, crash, CrashLogCollector.readPrevious(this))
+    }
+
+    private fun copyCrashReport() {
+        val report = buildDiagnosticsReport()
         val clipboard = getSystemService(ClipboardManager::class.java)
         clipboard.setPrimaryClip(ClipData.newPlainText("OnPulse diagnostics", report))
         DiagnosticsLog.info("DIAGNOSTICS", "Full diagnostic report copied to clipboard (${report.length} chars)")
         VpnStatus.update("Логи скопированы. Теперь просто вставь их сюда в чат.", false)
+    }
+
+    private fun saveDiagnosticsReport() {
+        pendingDiagnosticsExport = buildDiagnosticsReport()
+        diagnosticsFileCreator.launch("OnPulse-diagnostics-${System.currentTimeMillis()}.txt")
     }
 
     private fun readPreviousProcessExit(): String? {
@@ -1261,6 +1290,7 @@ private fun OnPulseApp(
     onRunServerCheck: () -> Unit,
     onConnectSelected: () -> Unit,
     onCopyCrashReport: () -> Unit,
+    onSaveDiagnostics: () -> Unit,
     onVpnAction: () -> Unit,
     languageCode: String,
     languagePreference: String,
@@ -1390,7 +1420,7 @@ private fun OnPulseApp(
                         } else {
                             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                                 when (tab) {
-                                    0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], serviceTargets, splitTunnelMode, splitTunnelPackages, crashReportAvailable, onCopyCrashReport, onVpnAction)
+                                    0 -> HomeContent(theme, permissionGranted, connected, message, autoMode, trafficDownload, trafficUpload, onAutoModeChange, servers.firstOrNull { it.id == selectedServerId }, testResults[selectedServerId], serviceTargets, splitTunnelMode, splitTunnelPackages, crashReportAvailable, onCopyCrashReport, onSaveDiagnostics, onVpnAction)
                                     2 -> RoutingPanel(theme, splitTunnelMode, splitTunnelPackages, installedLauncherApps, onSplitTunnelChange, probeUrl, onProbeUrlChange)
                                     3 -> SpeedTestPanel(theme, connected, speedTestRunning, speedTestStatus, speedTestResult, onRunSpeedTest)
                                     else -> {
@@ -1448,7 +1478,7 @@ private fun OnPulseApp(
 }
 
 @Composable
-private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, autoMode: Boolean, trafficDownload: String, trafficUpload: String, onAutoModeChange: (Boolean) -> Unit, selectedServer: ServerConfig?, testResult: ServerTestResult?, serviceTargets: List<ServiceCheckTarget>, splitTunnelMode: String, splitTunnelPackages: Set<String>, crashReportAvailable: Boolean, onCopyCrashReport: () -> Unit, onVpnAction: () -> Unit) {
+private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected: Boolean, message: String, autoMode: Boolean, trafficDownload: String, trafficUpload: String, onAutoModeChange: (Boolean) -> Unit, selectedServer: ServerConfig?, testResult: ServerTestResult?, serviceTargets: List<ServiceCheckTarget>, splitTunnelMode: String, splitTunnelPackages: Set<String>, crashReportAvailable: Boolean, onCopyCrashReport: () -> Unit, onSaveDiagnostics: () -> Unit, onVpnAction: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Spacer(Modifier.height(8.dp))
         Column(
@@ -1620,6 +1650,10 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
         }
         if (crashReportAvailable) {
             Spacer(Modifier.height(10.dp))
+            OutlinedButton(onClick = onSaveDiagnostics, modifier = Modifier.fillMaxWidth()) {
+                Text(localizedText("СОХРАНИТЬ ЛОГИ В TXT"), color = theme.accent, fontSize = 11.sp)
+            }
+            Spacer(Modifier.height(7.dp))
             OutlinedButton(onClick = onCopyCrashReport, modifier = Modifier.fillMaxWidth()) {
                 Text(localizedText("СКОПИРОВАТЬ ЛОГИ ДИАГНОСТИКИ"), color = theme.accent, fontSize = 11.sp)
             }
