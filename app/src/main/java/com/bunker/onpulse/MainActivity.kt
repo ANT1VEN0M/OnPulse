@@ -1648,15 +1648,13 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
                 Text("Xray · Android VPN · $routingDescription", color = Color(0xFFB5D9C5), fontSize = 10.sp, lineHeight = 14.sp)
             }
         }
-        if (crashReportAvailable) {
-            Spacer(Modifier.height(10.dp))
-            OutlinedButton(onClick = onSaveDiagnostics, modifier = Modifier.fillMaxWidth()) {
-                Text(localizedText("СОХРАНИТЬ ЛОГИ В TXT"), color = theme.accent, fontSize = 11.sp)
-            }
-            Spacer(Modifier.height(7.dp))
-            OutlinedButton(onClick = onCopyCrashReport, modifier = Modifier.fillMaxWidth()) {
-                Text(localizedText("СКОПИРОВАТЬ ЛОГИ ДИАГНОСТИКИ"), color = theme.accent, fontSize = 11.sp)
-            }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(onClick = onSaveDiagnostics, modifier = Modifier.fillMaxWidth()) {
+            Text(localizedText("СОХРАНИТЬ ЛОГИ В TXT"), color = theme.accent, fontSize = 11.sp)
+        }
+        Spacer(Modifier.height(7.dp))
+        OutlinedButton(onClick = onCopyCrashReport, modifier = Modifier.fillMaxWidth()) {
+            Text(localizedText("СКОПИРОВАТЬ ЛОГИ ДИАГНОСТИКИ"), color = theme.accent, fontSize = 11.sp)
         }
     }
 }
