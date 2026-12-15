@@ -33,12 +33,14 @@ internal object DiagnosticsLog {
         return " | ${error.javaClass.simpleName}: ${error.message}$cause"
     }
 
+    private fun sanitize(value: String): String = value
+        .replace(Regex("(?i)(vless|vmess|trojan|ss)://\\S+"), "<profile-redacted>")
+        .replace(Regex("(?i)(https?://[^\\s?#]+)\\?[^\\s#]+")) { "${it.groupValues[1]}?<query-redacted>" }
+        .replace(Regex("(?i)(authorization|bearer|password|passwd|token|secret|api[_-]?key|uuid)(\\s*[:=]\\s*|\\s+)[^\\s,;]+")) { "${it.groupValues[1]}=<redacted>" }
+
     private fun record(tag: String, level: String, message: String) {
         val safeTag = tag.replace(Regex("[^A-Za-z0-9_.-]"), "_").take(32)
-        val safeMessage = message
-            .replace(Regex("(?i)(vless|vmess|trojan|ss)://\\S+"), "<profile-redacted>")
-            .replace(Regex("(?i)(password|passwd|token|secret|uuid)=?[: ]+[^ ,;]+")) { match -> "${match.groupValues[1]}=<redacted>" }
-            .take(1400)
+        val safeMessage = sanitize(message).take(1400)
         val line = "${formatter.get().format(Date())} [$level] [$safeTag] $safeMessage"
         synchronized(lock) {
             memory.addLast(line)
@@ -68,8 +70,8 @@ internal object DiagnosticsLog {
             append("Device: ").append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n')
             append("PID: ").append(Process.myPid()).append("\n\n")
             append("=== APP EVENT LOG ===\n").append(own.ifBlank { "No app events recorded." }).append('\n')
-            if (previousCrash.isNotBlank()) append("\n=== PREVIOUS PROCESS CRASH ===\n").append(previousCrash.takeLast(5000)).append('\n')
-            if (filteredLogcat.isNotBlank()) append("\n=== FILTERED NATIVE LOGCAT ===\n").append(filteredLogcat.takeLast(5000)).append('\n')
+            if (previousCrash.isNotBlank()) append("\n=== PREVIOUS PROCESS CRASH ===\n").append(sanitize(previousCrash).takeLast(5000)).append('\n')
+            if (filteredLogcat.isNotBlank()) append("\n=== FILTERED NATIVE LOGCAT ===\n").append(sanitize(filteredLogcat).takeLast(5000)).append('\n')
         }.takeLast(28000)
     }
 
