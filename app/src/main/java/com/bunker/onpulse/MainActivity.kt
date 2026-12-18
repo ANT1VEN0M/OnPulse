@@ -1768,6 +1768,7 @@ private fun ServersPanel(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val shareServerTitle = localizedText("Поделиться сервером")
     val uiPreferences = remember { context.getSharedPreferences("onpulse_ui", android.content.Context.MODE_PRIVATE) }
     var favoriteServerIds by remember {
         mutableStateOf(uiPreferences.getStringSet("favorite_server_ids", emptySet())?.toSet().orEmpty())
@@ -2301,6 +2302,19 @@ private fun ServersPanel(
                                 modifier = Modifier.widthIn(min = 30.dp)
                             ) {
                                 Text(if (server.id in favoriteServerIds) "★" else "☆", color = if (server.id in favoriteServerIds) theme.accent else theme.muted, fontSize = 17.sp)
+                            }
+                            TextButton(
+                                onClick = {
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, server.raw)
+                                    }
+                                    context.startActivity(Intent.createChooser(share, shareServerTitle))
+                                },
+                                contentPadding = PaddingValues(horizontal = 4.dp),
+                                modifier = Modifier.widthIn(min = 30.dp)
+                            ) {
+                                Text("↗", color = theme.muted, fontSize = 16.sp)
                             }
                             TextButton(
                                 onClick = { pendingServerRemoval = server },
