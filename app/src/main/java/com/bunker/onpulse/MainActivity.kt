@@ -436,6 +436,7 @@ class MainActivity : ComponentActivity() {
         CrashLogCollector.start(this)
         crashReportAvailable = true
         importedServers = ServerConfigStore.load(getSharedPreferences("onpulse_ui", MODE_PRIVATE))
+        testResults = ServerTestResultStore.load(this, importedServers)
         selectedServerId = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
             .getString("selected_server_id", importedServers.firstOrNull()?.id)
             ?.takeIf { id -> importedServers.any { it.id == id } }
@@ -1142,7 +1143,10 @@ class MainActivity : ComponentActivity() {
                 }
                 VpnStatus.setEngineBusy(false)
                 DiagnosticsLog.info("SERVER_CHECK", "Completed successfully: results=${passed.size}, alive=${passed.count { it.passed }}")
-                runOnUiThread { testResults = passed.associateBy { it.server.id } }
+                runOnUiThread {
+                    testResults = passed.associateBy { it.server.id }
+                    ServerTestResultStore.save(this, testResults)
+                }
                 val eligible = passed.filter { it.passed && it.averageMs != Long.MAX_VALUE }
                     .sortedBy { it.averageMs }
                 val ranking = eligible.take(5).joinToString(" | ") { result ->
