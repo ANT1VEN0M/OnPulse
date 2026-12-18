@@ -32,6 +32,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -1800,6 +1801,7 @@ private fun ServersPanel(
             "Живые" -> result?.passed == true
             "Проблемные" -> result != null && !result.passed
             "Не проверены" -> result == null
+            "Избранные" -> server.id in favoriteServerIds
             else -> true
         }
         matchesSearch && matchesFilter
@@ -1922,8 +1924,11 @@ private fun ServersPanel(
             )
         }
         item(key = "server_filters") {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                listOf("Все", "Живые", "Проблемные", "Не проверены").forEach { filter ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            ) {
+                listOf("Все", "Живые", "Проблемные", "Не проверены", "Избранные").forEach { filter ->
                     FilterChip(
                         selected = serverFilter == filter,
                         onClick = { serverFilter = filter },
