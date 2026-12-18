@@ -2303,6 +2303,19 @@ private fun ServersPanel(
                                 Text(if (server.id in favoriteServerIds) "★" else "☆", color = if (server.id in favoriteServerIds) theme.accent else theme.muted, fontSize = 17.sp)
                             }
                             TextButton(
+                                onClick = {
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, server.raw)
+                                    }
+                                    context.startActivity(Intent.createChooser(share, localizedText("Поделиться сервером")))
+                                },
+                                contentPadding = PaddingValues(horizontal = 4.dp),
+                                modifier = Modifier.widthIn(min = 30.dp)
+                            ) {
+                                Text("↗", color = theme.muted, fontSize = 16.sp)
+                            }
+                            TextButton(
                                 onClick = { pendingServerRemoval = server },
                                 contentPadding = PaddingValues(horizontal = 5.dp),
                                 modifier = Modifier.widthIn(min = 30.dp)
