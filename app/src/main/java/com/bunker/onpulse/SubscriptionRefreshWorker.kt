@@ -49,6 +49,7 @@ class SubscriptionRefreshWorker(
 
     override fun doWork(): Result {
         val prefs = applicationContext.getSharedPreferences("onpulse_ui", Context.MODE_PRIVATE)
+        migrateBunkerMixPrefs(prefs)
 
         // The app already refreshes feeds on launch. Avoid competing with a user
         // session or touching saved nodes while the VPN tunnel is active.
@@ -110,7 +111,7 @@ class SubscriptionRefreshWorker(
 
                 val oldName = oldServers.firstOrNull { it.subscriptionId == url }?.subscriptionName
                 val name = overrides[url] ?: oldName
-                    ?: if (url.contains("hub.mos.ru/akelladejavu/bunker")) "🔀 Бункер MIX"
+                    ?: if (isBunkerMixUrl(url)) "🔀 Бункер MIX"
                     else runCatching { URL(url).host }.getOrDefault("Подписка")
                 val parsed = ServerConfigParser.parse(body)
                 if (parsed.isNotEmpty()) {
@@ -123,7 +124,7 @@ class SubscriptionRefreshWorker(
                     }
                     timestamps[url] = System.currentTimeMillis()
                 }
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 // Keep the last known-good feed and retry on the next interval.
             }
         }

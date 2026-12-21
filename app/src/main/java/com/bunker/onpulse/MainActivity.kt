@@ -72,6 +72,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -300,8 +303,6 @@ private fun decodeNativeTombstone(data: ByteArray): String {
     return out.toString().ifBlank { "Tombstone получен (${data.size} байт), структура не распознана." }
 }
 
-private const val BUNKER_MIX_URL = "https://hub.mos.ru/akelladejavu/bunker/-/raw/main/BLWL_MIX.txt"
-
 class MainActivity : ComponentActivity() {
     private var permissionGranted by mutableStateOf(false)
     private var message by mutableStateOf("VPN-движок ещё не подключён")
@@ -355,7 +356,7 @@ class MainActivity : ComponentActivity() {
     private val configPicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             runCatching {
-                contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                readTextFromUri(uri)
                     ?: error("Не удалось прочитать файл")
             }.onSuccess { content ->
                 val parsed = ServerConfigParser.parse(content)
@@ -435,12 +436,13 @@ class MainActivity : ComponentActivity() {
         // The previous run's file is consumed by readPreviousProcessExit first.
         CrashLogCollector.start(this)
         crashReportAvailable = true
-        importedServers = ServerConfigStore.load(getSharedPreferences("onpulse_ui", MODE_PRIVATE))
+        val prefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
+        migrateBunkerMixPrefs(prefs)
+        importedServers = ServerConfigStore.load(prefs)
         testResults = ServerTestResultStore.load(this, importedServers)
-        selectedServerId = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
+        selectedServerId = prefs
             .getString("selected_server_id", importedServers.firstOrNull()?.id)
             ?.takeIf { id -> importedServers.any { it.id == id } }
-        val prefs = getSharedPreferences("onpulse_ui", MODE_PRIVATE)
         customAccentHex = prefs.getString("custom_accent_hex", "#E0444E") ?: "#E0444E"
         wallpaperUri = prefs.getString("wallpaper_uri", null)?.let { runCatching { Uri.parse(it) }.getOrNull() }
         serviceTargets = loadServiceTargets(prefs)
@@ -723,6 +725,23 @@ class MainActivity : ComponentActivity() {
             it.contains("Abort message:", true) || it.contains("Cause:", true) || it.contains("Signal:", true)
         }.orEmpty()
         return "Android зафиксировал прошлый сбой: $reason. Последний этап VPN: $lastStage. ${exit.description ?: ""} $traceHint Нажми «Скопировать диагностику» и отправь отчёт."
+    }
+
+    private fun readTextFromUri(uri: Uri, maxBytes: Int = 10 * 1024 * 1024): String? {
+        val input = contentResolver.openInputStream(uri) ?: return null
+        return input.use { stream ->
+            val output = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                total += count
+                check(total <= maxBytes) { "Файл превышает лимит ${maxBytes / (1024 * 1024)} МБ" }
+                output.write(buffer, 0, count)
+            }
+            String(output.toByteArray(), Charsets.UTF_8)
+        }
     }
 
     private fun pickConfigFile() { configPicker.launch(arrayOf("text/*", "application/octet-stream", "application/json")) }
@@ -1405,7 +1424,19 @@ private fun OnPulseApp(
                         DepthIcon("settings", theme.accent, Modifier.size(38.dp))
                     }
                 }
-                Spacer(Modifier.height(22.dp))
+                Spacer(Modifier.height(14.dp))
+                Box(
+                    Modifier.fillMaxWidth().height(1.dp).background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                theme.accent.copy(alpha = 0.55f),
+                                theme.muted.copy(alpha = 0.16f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+                )
+                Spacer(Modifier.height(16.dp))
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     AnimatedContent(
                         targetState = selectedTab,
@@ -1459,20 +1490,65 @@ private fun OnPulseApp(
                 Spacer(Modifier.height(12.dp))
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
-                        .background(theme.surface.copy(alpha = 0.98f))
-                        .border(1.dp, theme.muted.copy(alpha = 0.22f), RoundedCornerShape(28.dp))
-                        .padding(vertical = 12.dp),
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    theme.surface.copy(alpha = 0.99f),
+                                    theme.surface.copy(alpha = 0.90f)
+                                )
+                            )
+                        )
+                        .border(1.dp, theme.accent.copy(alpha = 0.18f), RoundedCornerShape(28.dp))
+                        .padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     listOf("home" to localizedText("Главная"), "servers" to localizedText("Серверы"), "route" to localizedText("Маршрут"), "stats" to localizedText("Спидтест"), "settings" to localizedText("Настройки")).forEachIndexed { index, pair ->
+                        val selected = selectedTab == index
+                        val iconColor by animateColorAsState(
+                            targetValue = if (selected) theme.accent else theme.muted,
+                            animationSpec = tween(220),
+                            label = "nav-icon-color-$index"
+                        )
+                        val selectedStateLabel = if (selected) localizedText("Выбрано") else localizedText("Не выбрано")
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.weight(1f)
                         ) {
-                            TextButton(onClick = { onTabSelected(index) }, contentPadding = PaddingValues(2.dp)) {
-                                DepthIcon(pair.first, if (selectedTab == index) theme.accent else theme.muted, Modifier.size(34.dp))
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        if (selected) theme.accent.copy(alpha = 0.12f)
+                                        else Color.Transparent
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    .semantics {
+                                        contentDescription = pair.second
+                                        stateDescription = selectedStateLabel
+                                    }
+                            ) {
+                                TextButton(
+                                    onClick = { onTabSelected(index) },
+                                    contentPadding = PaddingValues(2.dp)
+                                ) {
+                                    DepthIcon(pair.first, iconColor, Modifier.size(32.dp))
+                                }
+                                Box(
+                                    Modifier
+                                        .width(if (selected) 18.dp else 6.dp)
+                                        .height(2.dp)
+                                        .clip(CircleShape)
+                                        .background(if (selected) theme.accent else theme.muted.copy(alpha = 0.35f))
+                                )
                             }
-                            Text(pair.second, color = if (selectedTab == index) theme.accent else theme.muted, fontSize = 10.sp)
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                pair.second,
+                                color = if (selected) theme.accent else theme.muted,
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                            )
                         }
                     }
                 }
@@ -1488,11 +1564,22 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
         Spacer(Modifier.height(8.dp))
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                .background(theme.surface.copy(alpha = 0.94f))
-                .border(1.dp, theme.muted.copy(alpha = 0.2f), RoundedCornerShape(18.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            theme.surface.copy(alpha = 0.98f),
+                            theme.surface.copy(alpha = 0.88f)
+                        )
+                    )
+                )
+                .border(1.dp, theme.accent.copy(alpha = 0.24f), RoundedCornerShape(18.dp))
                 .padding(horizontal = 16.dp, vertical = 13.dp)
         ) {
-            Text(localizedText("СЕРВЕР ВЫХОДА"), color = theme.muted, fontSize = 9.sp, letterSpacing = 1.6.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(theme.accent))
+                Spacer(Modifier.width(7.dp))
+                Text(localizedText("СЕРВЕР ВЫХОДА"), color = theme.muted, fontSize = 9.sp, letterSpacing = 1.6.sp)
+            }
             Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(selectedServer?.name ?: localizedText("Сервер не выбран"), color = theme.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
@@ -1537,11 +1624,23 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
             animationSpec = tween(450),
             label = "connection-button-scale"
         )
+        val heroStateLabel = localizedText(
+            when {
+                connected -> "Подключено"
+                checking -> "Проверка серверов"
+                starting -> "Запуск"
+                else -> "Не подключено"
+            }
+        )
         Box(
             Modifier.size(210.dp)
                 .graphicsLayer { scaleX = buttonScale; scaleY = buttonScale }
                 .shadow(if (connected) 30.dp else 16.dp, CircleShape, ambientColor = connectionColor.copy(alpha = 0.32f), spotColor = connectionColor.copy(alpha = 0.42f))
                 .clip(CircleShape)
+                .semantics {
+                    contentDescription = heroStateLabel
+                    stateDescription = heroStateLabel
+                }
                 .clickable(enabled = !busy) { onVpnAction() }
                 .background(Brush.radialGradient(listOf(connectionColor.copy(alpha = 0.30f + pulse * 0.10f), theme.surface, theme.background)))
                 .border(2.dp, connectionColor.copy(alpha = 0.72f + pulse * 0.25f), CircleShape),
@@ -1603,13 +1702,26 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
                     Text("$done / $total", color = theme.text, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(Modifier.height(8.dp))
+                val animatedScanProgress by animateFloatAsState(
+                    targetValue = (done.toFloat() / total.toFloat()).coerceIn(0f, 1f),
+                    animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+                    label = "scan-progress"
+                )
                 Box(
-                    Modifier.fillMaxWidth().height(5.dp).clip(CircleShape)
+                    Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
                         .background(theme.muted.copy(alpha = 0.18f))
                 ) {
                     Box(
-                        Modifier.fillMaxWidth(done.toFloat() / total.toFloat()).height(5.dp)
-                            .clip(CircleShape).background(theme.accent)
+                        Modifier.fillMaxWidth(animatedScanProgress.coerceAtLeast(0.02f)).height(6.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        theme.accent.copy(alpha = 0.65f),
+                                        theme.accent
+                                    )
+                                )
+                            )
                     )
                 }
             }
@@ -1617,7 +1729,14 @@ private fun HomeContent(theme: PulseTheme, permissionGranted: Boolean, connected
         }
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-                .background(theme.surface.copy(alpha = 0.9f))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            theme.surface.copy(alpha = 0.96f),
+                            theme.surface.copy(alpha = 0.84f)
+                        )
+                    )
+                )
                 .border(1.dp, theme.muted.copy(alpha = 0.2f), RoundedCornerShape(20.dp))
                 .padding(18.dp),
             verticalAlignment = Alignment.CenterVertically
