@@ -110,6 +110,9 @@ internal object XrayEngine {
         controller
     }
 
+    /** True while a VpnService owns the process-wide socket protection controller. */
+    fun hasAttachedService(): Boolean = activeService.get()?.get() != null
+
     private fun detachSocketController(service: VpnService) {
         val current = activeService.get()?.get()
         if (current === service) {
