@@ -90,6 +90,12 @@ class OnPulseVpnService : VpnService() {
                 return
             }
             try {
+                // A previous probe executor may still own SOCKS connections even
+                // when native Xray reports stopped. Never start the user tunnel
+                // until every old probe task and executor has fully drained.
+                check(!ServerTester.hasPendingProbeWorkers()) {
+                    "Потоки предыдущей проверки ещё завершаются. Запуск VPN временно заблокирован."
+                }
                 // A previous stop may have timed out while native Xray was still alive.
                 // Retry cleanup before creating another TUN session.
                 if (runCatching { XrayEngine.isRunning() }.getOrDefault(false)) {
