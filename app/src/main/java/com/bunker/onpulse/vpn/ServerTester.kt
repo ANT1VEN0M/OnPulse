@@ -87,6 +87,9 @@ object ServerTester {
     private val activeProbeWorkers = AtomicInteger(0)
     private val activeProbeExecutors = AtomicInteger(0)
 
+    internal fun hasPendingProbeWorkers(): Boolean =
+        activeProbeWorkers.get() > 0 || activeProbeExecutors.get() > 0
+
     private fun releaseProbeExecutor(executor: java.util.concurrent.ExecutorService, terminated: Boolean) {
         if (terminated) {
             activeProbeExecutors.decrementAndGet()
