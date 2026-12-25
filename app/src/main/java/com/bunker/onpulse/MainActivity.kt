@@ -333,6 +333,7 @@ class MainActivity : ComponentActivity() {
     private var pendingConfig: String? = null
     private var pendingDiagnosticsExport: String? = null
     @Volatile private var isTestingServers = false
+    @Volatile private var isRecoveringProbeEngine = false
     private var importMessage by mutableStateOf<String?>(null)
     private var testResults by mutableStateOf<Map<String, ServerTestResult>>(emptyMap())
     private var serviceTargets by mutableStateOf(ServiceCheckTarget.defaults)
@@ -1081,6 +1082,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestSelectedVpn() {
+        if (isRecoveringProbeEngine) {
+            VpnStatus.update("Подожди завершения безопасного восстановления Xray", false)
+            return
+        }
         val server = importedServers.firstOrNull { it.id == selectedServerId }
         if (server == null) {
             VpnStatus.update("Сначала выбери сервер", false)
@@ -1108,9 +1113,48 @@ class MainActivity : ComponentActivity() {
 
     private fun runServerCheck(autoConnect: Boolean) {
         DiagnosticsLog.info("SERVER_CHECK", "Requested; autoConnect=$autoConnect connected=${VpnStatus.connected.value} engineBusy=${VpnStatus.engineBusy.value} serverCount=${importedServers.size}")
+        if (isTestingServers) return
+        if (isRecoveringProbeEngine) {
+            VpnStatus.update("Восстановление Xray ещё выполняется. Повторный запуск пока заблокирован.", false)
+            return
+        }
         if (VpnStatus.engineBusy.value) {
-            DiagnosticsLog.warn("SERVER_CHECK", "Rejected: engine busy")
-            VpnStatus.update("Xray ещё запускается или не подтвердил остановку. Проверка заблокирована, чтобы не пометить все серверы мёртвыми.", false)
+            if (ServerTester.hasPendingProbeWorkers()) {
+                DiagnosticsLog.warn("SERVER_CHECK", "Recovery deferred: previous probe workers are still active")
+                VpnStatus.update("Предыдущая проверка ещё завершает сетевые запросы. Дождись её завершения и повтори запуск.", false)
+                return
+            }
+            if (VpnStatus.connected.value || XrayEngine.hasAttachedService()) {
+                DiagnosticsLog.warn("SERVER_CHECK", "Recovery rejected: VPN service still owns Xray")
+                VpnStatus.update("VPN-сервис ещё использует Xray. Сначала полностью отключи VPN.", VpnStatus.connected.value)
+                return
+            }
+            DiagnosticsLog.info("SERVER_CHECK", "Attempting safe stale probe-engine recovery")
+            isRecoveringProbeEngine = true
+            VpnStatus.update("Проверяю, освободился ли Xray после прошлой проверки…", false)
+            Thread {
+                val recovered = runCatching { ServerTester.recoverStaleProbeEngine() }
+                    .onFailure { DiagnosticsLog.error("SERVER_CHECK", "Safe engine recovery failed", it) }
+                    .getOrDefault(false)
+                runOnUiThread {
+                    isRecoveringProbeEngine = false
+                    if (recovered) {
+                        // Never clear a lock that may now belong to a VPN service.
+                        val vpnOwnsEngine = VpnStatus.connected.value || XrayEngine.hasAttachedService()
+                        if (vpnOwnsEngine) {
+                            VpnStatus.setEngineBusy(true)
+                            VpnStatus.update("VPN-сервис уже использует Xray. Проверка не запускалась.", VpnStatus.connected.value)
+                        } else {
+                            // recoverStaleProbeEngine released only the stale scan lock
+                            // while still holding the lifecycle lock. Do not clear it again
+                            // here: a VPN start may already have acquired ownership.
+                            VpnStatus.update("Xray освобождён. Нажми проверку ещё раз.", false)
+                        }
+                    } else {
+                        VpnStatus.update("Xray пока нельзя безопасно восстановить. Проверь диагностику и повтори позже.", false)
+                    }
+                }
+            }.start()
             return
         }
         // ServerTester starts and stops its own libXray batch instance.
@@ -1120,7 +1164,6 @@ class MainActivity : ComponentActivity() {
             VpnStatus.update("Сначала отключи VPN — проверка серверов временно использует отдельный Xray-процесс.", true)
             return
         }
-        if (isTestingServers) return
         val candidates = importedServers.filter { it.subscriptionId == null || it.subscriptionId !in disabledSubscriptionUrls }
         val configuredProbe = ServiceCheckTarget("Пинг", probeUrl, enabled = true, custom = true)
         val selectedTargets = (serviceTargets.filter { it.enabled } + configuredProbe).distinctBy { it.url.trim().lowercase() }
@@ -1204,8 +1247,9 @@ class MainActivity : ComponentActivity() {
                 DiagnosticsLog.error("SERVER_CHECK", "Scan failed; checking native engine state", error)
                 // Keep the lock if libXray is still running or its state cannot be read.
                 val nativeStillRunning = runCatching { XrayEngine.isRunning() }.getOrDefault(true)
-                VpnStatus.setEngineBusy(nativeStillRunning)
-                DiagnosticsLog.warn("SERVER_CHECK", "Failure cleanup state: nativeStillRunning=$nativeStillRunning")
+                val probeWorkersPending = ServerTester.hasPendingProbeWorkers()
+                VpnStatus.setEngineBusy(nativeStillRunning || probeWorkersPending)
+                DiagnosticsLog.warn("SERVER_CHECK", "Failure cleanup state: nativeStillRunning=$nativeStillRunning; probeWorkersPending=$probeWorkersPending")
                 VpnStatus.update("Ошибка проверки: ${error.message ?: "неизвестная ошибка"}", false)
             } finally {
                 runOnUiThread { isTestingServers = false }
@@ -1239,6 +1283,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startVpn(raw: String) {
+        if (isRecoveringProbeEngine) {
+            VpnStatus.update("Дождись завершения восстановления Xray перед подключением", false)
+            return
+        }
         DiagnosticsLog.info("VPN", "Start requested from MainActivity")
         val intent = Intent(this, OnPulseVpnService::class.java)
             .setAction(OnPulseVpnService.ACTION_START)

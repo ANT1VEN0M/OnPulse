@@ -12,6 +12,7 @@ import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 data class ServiceCheckTarget(
     val name: String,
@@ -81,6 +82,62 @@ object ServerTester {
     // simultaneous inbounds make libXray unstable on some Android devices.
     private const val SERVERS_PER_BATCH = 24
 
+    // Counts probe tasks that are actually executing, including tasks left behind
+    // by an earlier batch whose executor did not terminate after interruption.
+    private val activeProbeWorkers = AtomicInteger(0)
+    private val activeProbeExecutors = AtomicInteger(0)
+
+    internal fun hasPendingProbeWorkers(): Boolean =
+        activeProbeWorkers.get() > 0 || activeProbeExecutors.get() > 0
+
+    /** Safely clear a stale probe-owned engine lock after all old workers drain. */
+    internal fun recoverStaleProbeEngine(): Boolean = XrayEngine.withLifecycleLock {
+        check(!hasPendingProbeWorkers()) { "Потоки предыдущей проверки ещё не завершились." }
+        check(!XrayEngine.hasAttachedService()) { "VPN-сервис всё ещё владеет Xray." }
+        if (runCatching { XrayEngine.isRunning() }.getOrDefault(true)) {
+            XrayEngine.stop()
+        }
+        check(!XrayEngine.isRunning()) { "Xray не подтвердил остановку после восстановления." }
+        // Release only the stale probe-owned lock while still holding the same
+        // lifecycle lock. A waiting VPN start will acquire the lock afterwards
+        // and reassert engineBusy before touching the native engine.
+        VpnStatus.setEngineBusy(false)
+        true
+    }
+
+    private fun releaseProbeExecutor(executor: java.util.concurrent.ExecutorService, terminated: Boolean) {
+        if (terminated) {
+            activeProbeExecutors.decrementAndGet()
+            return
+        }
+        Thread({
+            var interrupted = false
+            try {
+                // An interrupt is not proof that the executor has terminated.
+                // Keep waiting so the global Xray lock cannot be released early.
+                while (!executor.isTerminated) {
+                    try {
+                        executor.awaitTermination(1, TimeUnit.MINUTES)
+                    } catch (_: InterruptedException) {
+                        interrupted = true
+                    }
+                }
+            } finally {
+                activeProbeExecutors.decrementAndGet()
+                if (interrupted) Thread.currentThread().interrupt()
+            }
+        }, "OnPulse-ProbeExecutorDrain").apply { isDaemon = true }.start()
+    }
+
+    private fun <T> withProbeWorker(block: () -> T): T {
+        activeProbeWorkers.incrementAndGet()
+        try {
+            return block()
+        } finally {
+            activeProbeWorkers.decrementAndGet()
+        }
+    }
+
     fun testAll(
         servers: List<ServerConfig>,
         targets: List<ServiceCheckTarget>,
@@ -147,6 +204,7 @@ object ServerTester {
         val results = mutableListOf<ServerTestResult>()
         val executor = Executors.newFixedThreadPool(MAX_PARALLEL_REQUESTS)
         val speedExecutor = Executors.newFixedThreadPool(3)
+        activeProbeExecutors.addAndGet(2)
         val speedFutures = mutableMapOf<Int, Future<DownloadProbeResult>>()
         var engineStarted = false
         try {
@@ -186,7 +244,7 @@ object ServerTester {
                 if (index !in batch.validIndices) return@forEachIndexed
                 val port = 20000 + index
                 targets.forEach { target ->
-                    completion.submit(Callable { checkEndpoint(index, target.name, target.url, port) })
+                    completion.submit(Callable { withProbeWorker { checkEndpoint(index, target.name, target.url, port) } })
                     submitted++
                 }
             }
@@ -231,7 +289,7 @@ object ServerTester {
                         // Probes are deliberately sequential and capped at 512 KiB per server.
                         if (servicesPassed && minimumDownloadMbps != null) {
                             // Run up to three tiny downloads concurrently while HTTP results are collected.
-                            speedFutures[endpoint.serverIndex] = speedExecutor.submit(Callable { measureDownloadMbps(port) })
+                            speedFutures[endpoint.serverIndex] = speedExecutor.submit(Callable { withProbeWorker { measureDownloadMbps(port) } })
                         }
                         val downloadMbps: Double? = null
                         val downloadFailure: String? = null
@@ -368,7 +426,9 @@ object ServerTester {
             // hold SOCKS connections. Await both pools, not just shutdownNow().
             val workersTerminated = runCatching { executor.awaitTermination(6, TimeUnit.SECONDS) }.getOrDefault(false)
             val speedWorkersTerminated = runCatching { speedExecutor.awaitTermination(6, TimeUnit.SECONDS) }.getOrDefault(false)
-            DiagnosticsLog.info("SERVER_TESTER", "HTTP worker shutdown complete=$workersTerminated; speed worker shutdown complete=$speedWorkersTerminated; engineStarted=$engineStarted")
+            releaseProbeExecutor(executor, workersTerminated)
+            releaseProbeExecutor(speedExecutor, speedWorkersTerminated)
+            DiagnosticsLog.info("SERVER_TESTER", "HTTP worker shutdown complete=$workersTerminated; speed worker shutdown complete=$speedWorkersTerminated; activeProbeExecutors=${activeProbeExecutors.get()}; engineStarted=$engineStarted")
             // Never stop/restart Xray while either pool may still own a SOCKS connection.
             // If a worker ignores interruption, abort this scan and let the next preflight
             // perform native cleanup instead of racing an active worker.
@@ -418,6 +478,20 @@ object ServerTester {
      * instance once before giving up; never start a new batch on dirty ports.
      */
     private fun ensureProbeListenersReleased(indices: IntRange) {
+        // The UI state can briefly lag service teardown/health reporting. Never
+        // stop or share libXray with a live VpnService, even if its status says disconnected.
+        check(!XrayEngine.hasAttachedService()) {
+            "VPN-сервис ещё владеет Xray. Проверка серверов заблокирована до полного отключения VPN."
+        }
+        // A previous executor may have outlived its 6-second shutdown wait.
+        // Do not stop the process-wide Xray instance while any old task can
+        // still be using a loopback SOCKS listener.
+        val activeWorkers = activeProbeWorkers.get()
+        val activeExecutors = activeProbeExecutors.get()
+        check(activeWorkers == 0 && activeExecutors == 0) {
+            "Предыдущая проверка ещё не освободила рабочие потоки (активных задач: $activeWorkers, пулов: $activeExecutors). " +
+                "Очистка Xray и повторный запуск заблокированы до полного завершения."
+        }
         try {
             waitForProbeListenersClosed(indices)
             return

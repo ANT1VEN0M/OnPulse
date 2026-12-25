@@ -85,11 +85,20 @@ class OnPulseVpnService : VpnService() {
         XrayEngine.withLifecycleLock {
             synchronized(lock) {
             if (generation != commandGeneration.get()) return
+            // A scan may have briefly released the shared busy flag while this
+            // START waited for the lifecycle lock. Reassert ownership here.
+            VpnStatus.setEngineBusy(true)
             if (engineStarted) {
                 VpnStatus.setEngineBusy(false)
                 return
             }
             try {
+                // A previous probe executor may still own SOCKS connections even
+                // when native Xray reports stopped. Never start the user tunnel
+                // until every old probe task and executor has fully drained.
+                check(!ServerTester.hasPendingProbeWorkers()) {
+                    "Потоки предыдущей проверки ещё завершаются. Запуск VPN временно заблокирован."
+                }
                 // A previous stop may have timed out while native Xray was still alive.
                 // Retry cleanup before creating another TUN session.
                 if (runCatching { XrayEngine.isRunning() }.getOrDefault(false)) {
@@ -148,7 +157,12 @@ class OnPulseVpnService : VpnService() {
                 DiagnosticsLog.error("VPN_SERVICE", "Tunnel start failed", error)
                 Log.e("OnPulse-VPN", "Tunnel start failed", error)
                 stopHealthMonitorLocked()
-                val cleanupError = runCatching { XrayEngine.stop() }.exceptionOrNull()
+                val probeWorkersPending = ServerTester.hasPendingProbeWorkers()
+                val cleanupError = if (probeWorkersPending) {
+                    IllegalStateException("Остановка Xray отложена: потоки предыдущей проверки ещё используют SOCKS-порты")
+                } else {
+                    runCatching { XrayEngine.stop() }.exceptionOrNull()
+                }
                 VpnStatus.setEngineBusy(cleanupError != null)
                 XrayEngine.detachService(this)
                 runCatching { tun?.close() }
