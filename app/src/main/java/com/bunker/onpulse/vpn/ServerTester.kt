@@ -455,6 +455,11 @@ object ServerTester {
      * instance once before giving up; never start a new batch on dirty ports.
      */
     private fun ensureProbeListenersReleased(indices: IntRange) {
+        // The UI state can briefly lag service teardown/health reporting. Never
+        // stop or share libXray with a live VpnService, even if its status says disconnected.
+        check(!XrayEngine.hasAttachedService()) {
+            "VPN-сервис ещё владеет Xray. Проверка серверов заблокирована до полного отключения VPN."
+        }
         // A previous executor may have outlived its 6-second shutdown wait.
         // Do not stop the process-wide Xray instance while any old task can
         // still be using a loopback SOCKS listener.
