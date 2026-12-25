@@ -85,6 +85,9 @@ class OnPulseVpnService : VpnService() {
         XrayEngine.withLifecycleLock {
             synchronized(lock) {
             if (generation != commandGeneration.get()) return
+            // A scan may have briefly released the shared busy flag while this
+            // START waited for the lifecycle lock. Reassert ownership here.
+            VpnStatus.setEngineBusy(true)
             if (engineStarted) {
                 VpnStatus.setEngineBusy(false)
                 return
