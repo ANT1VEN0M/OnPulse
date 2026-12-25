@@ -54,7 +54,9 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "The same keystore, alias and password mapping as the public release workflow will be used."
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: OnPulse-debug

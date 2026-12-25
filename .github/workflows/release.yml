@@ -60,7 +60,8 @@ jobs:
       - name: Build signed release APK
         run: |
           set -euo pipefail
-          gradle assembleRelease
+          chmod +x gradlew
+          ./gradlew assembleRelease
           mkdir -p release
           cp app/build/outputs/apk/release/*.apk release/OnPulse.apk
           sha256sum release/OnPulse.apk | awk '{print $1}' > release/sha256.txt

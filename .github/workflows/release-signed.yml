@@ -35,7 +35,9 @@ jobs:
           ONPULSE_STORE_PASSWORD: ${{ secrets.ONPULSE_STORE_PASSWORD }}
           ONPULSE_KEY_ALIAS: ${{ secrets.ONPULSE_KEY_ALIAS }}
           ONPULSE_KEY_PASSWORD: ${{ secrets.ONPULSE_KEY_PASSWORD }}
-        run: gradle assembleRelease
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: OnPulse-release-signed
