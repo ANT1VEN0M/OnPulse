@@ -1204,8 +1204,9 @@ class MainActivity : ComponentActivity() {
                 DiagnosticsLog.error("SERVER_CHECK", "Scan failed; checking native engine state", error)
                 // Keep the lock if libXray is still running or its state cannot be read.
                 val nativeStillRunning = runCatching { XrayEngine.isRunning() }.getOrDefault(true)
-                VpnStatus.setEngineBusy(nativeStillRunning)
-                DiagnosticsLog.warn("SERVER_CHECK", "Failure cleanup state: nativeStillRunning=$nativeStillRunning")
+                val probeWorkersPending = ServerTester.hasPendingProbeWorkers()
+                VpnStatus.setEngineBusy(nativeStillRunning || probeWorkersPending)
+                DiagnosticsLog.warn("SERVER_CHECK", "Failure cleanup state: nativeStillRunning=$nativeStillRunning; probeWorkersPending=$probeWorkersPending")
                 VpnStatus.update("Ошибка проверки: ${error.message ?: "неизвестная ошибка"}", false)
             } finally {
                 runOnUiThread { isTestingServers = false }
