@@ -29,7 +29,7 @@ internal object CrashLogCollector {
             )
         }
         Thread({
-            var logcatProcess: Process? = null
+            var logcatProcess: java.lang.Process? = null
             try {
                 val pid = Process.myPid().toString()
                 val process = ProcessBuilder(
