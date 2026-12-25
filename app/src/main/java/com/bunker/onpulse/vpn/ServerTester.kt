@@ -90,6 +90,17 @@ object ServerTester {
     internal fun hasPendingProbeWorkers(): Boolean =
         activeProbeWorkers.get() > 0 || activeProbeExecutors.get() > 0
 
+    /** Safely clear a stale probe-owned engine lock after all old workers drain. */
+    internal fun recoverStaleProbeEngine(): Boolean = XrayEngine.withLifecycleLock {
+        check(!hasPendingProbeWorkers()) { "Потоки предыдущей проверки ещё не завершились." }
+        check(!XrayEngine.hasAttachedService()) { "VPN-сервис всё ещё владеет Xray." }
+        if (runCatching { XrayEngine.isRunning() }.getOrDefault(true)) {
+            XrayEngine.stop()
+        }
+        check(!XrayEngine.isRunning()) { "Xray не подтвердил остановку после восстановления." }
+        true
+    }
+
     private fun releaseProbeExecutor(executor: java.util.concurrent.ExecutorService, terminated: Boolean) {
         if (terminated) {
             activeProbeExecutors.decrementAndGet()
