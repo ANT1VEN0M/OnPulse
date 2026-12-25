@@ -12,6 +12,7 @@ import java.util.concurrent.ExecutorCompletionService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 data class ServiceCheckTarget(
     val name: String,
@@ -80,6 +81,19 @@ object ServerTester {
     // Keep each native Xray instance deliberately small. Thousands of
     // simultaneous inbounds make libXray unstable on some Android devices.
     private const val SERVERS_PER_BATCH = 24
+
+    // Counts probe tasks that are actually executing, including tasks left behind
+    // by an earlier batch whose executor did not terminate after interruption.
+    private val activeProbeWorkers = AtomicInteger(0)
+
+    private fun <T> withProbeWorker(block: () -> T): T {
+        activeProbeWorkers.incrementAndGet()
+        try {
+            return block()
+        } finally {
+            activeProbeWorkers.decrementAndGet()
+        }
+    }
 
     fun testAll(
         servers: List<ServerConfig>,
@@ -186,7 +200,7 @@ object ServerTester {
                 if (index !in batch.validIndices) return@forEachIndexed
                 val port = 20000 + index
                 targets.forEach { target ->
-                    completion.submit(Callable { checkEndpoint(index, target.name, target.url, port) })
+                    completion.submit(Callable { withProbeWorker { checkEndpoint(index, target.name, target.url, port) } })
                     submitted++
                 }
             }
@@ -231,7 +245,7 @@ object ServerTester {
                         // Probes are deliberately sequential and capped at 512 KiB per server.
                         if (servicesPassed && minimumDownloadMbps != null) {
                             // Run up to three tiny downloads concurrently while HTTP results are collected.
-                            speedFutures[endpoint.serverIndex] = speedExecutor.submit(Callable { measureDownloadMbps(port) })
+                            speedFutures[endpoint.serverIndex] = speedExecutor.submit(Callable { withProbeWorker { measureDownloadMbps(port) } })
                         }
                         val downloadMbps: Double? = null
                         val downloadFailure: String? = null
@@ -418,6 +432,14 @@ object ServerTester {
      * instance once before giving up; never start a new batch on dirty ports.
      */
     private fun ensureProbeListenersReleased(indices: IntRange) {
+        // A previous executor may have outlived its 6-second shutdown wait.
+        // Do not stop the process-wide Xray instance while any old task can
+        // still be using a loopback SOCKS listener.
+        val activeWorkers = activeProbeWorkers.get()
+        check(activeWorkers == 0) {
+            "Предыдущая проверка ещё использует SOCKS-порты (активных потоков: $activeWorkers). " +
+                "Очистка Xray и повторный запуск заблокированы до завершения потоков."
+        }
         try {
             waitForProbeListenersClosed(indices)
             return
