@@ -85,6 +85,23 @@ object ServerTester {
     // Counts probe tasks that are actually executing, including tasks left behind
     // by an earlier batch whose executor did not terminate after interruption.
     private val activeProbeWorkers = AtomicInteger(0)
+    private val activeProbeExecutors = AtomicInteger(0)
+
+    private fun releaseProbeExecutor(executor: java.util.concurrent.ExecutorService, terminated: Boolean) {
+        if (terminated) {
+            activeProbeExecutors.decrementAndGet()
+            return
+        }
+        Thread({
+            try {
+                while (!executor.awaitTermination(1, TimeUnit.MINUTES)) Unit
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } finally {
+                activeProbeExecutors.decrementAndGet()
+            }
+        }, "OnPulse-ProbeExecutorDrain").apply { isDaemon = true }.start()
+    }
 
     private fun <T> withProbeWorker(block: () -> T): T {
         activeProbeWorkers.incrementAndGet()
@@ -161,6 +178,7 @@ object ServerTester {
         val results = mutableListOf<ServerTestResult>()
         val executor = Executors.newFixedThreadPool(MAX_PARALLEL_REQUESTS)
         val speedExecutor = Executors.newFixedThreadPool(3)
+        activeProbeExecutors.addAndGet(2)
         val speedFutures = mutableMapOf<Int, Future<DownloadProbeResult>>()
         var engineStarted = false
         try {
@@ -382,7 +400,9 @@ object ServerTester {
             // hold SOCKS connections. Await both pools, not just shutdownNow().
             val workersTerminated = runCatching { executor.awaitTermination(6, TimeUnit.SECONDS) }.getOrDefault(false)
             val speedWorkersTerminated = runCatching { speedExecutor.awaitTermination(6, TimeUnit.SECONDS) }.getOrDefault(false)
-            DiagnosticsLog.info("SERVER_TESTER", "HTTP worker shutdown complete=$workersTerminated; speed worker shutdown complete=$speedWorkersTerminated; engineStarted=$engineStarted")
+            releaseProbeExecutor(executor, workersTerminated)
+            releaseProbeExecutor(speedExecutor, speedWorkersTerminated)
+            DiagnosticsLog.info("SERVER_TESTER", "HTTP worker shutdown complete=$workersTerminated; speed worker shutdown complete=$speedWorkersTerminated; activeProbeExecutors=${activeProbeExecutors.get()}; engineStarted=$engineStarted")
             // Never stop/restart Xray while either pool may still own a SOCKS connection.
             // If a worker ignores interruption, abort this scan and let the next preflight
             // perform native cleanup instead of racing an active worker.
@@ -436,9 +456,10 @@ object ServerTester {
         // Do not stop the process-wide Xray instance while any old task can
         // still be using a loopback SOCKS listener.
         val activeWorkers = activeProbeWorkers.get()
-        check(activeWorkers == 0) {
-            "Предыдущая проверка ещё использует SOCKS-порты (активных потоков: $activeWorkers). " +
-                "Очистка Xray и повторный запуск заблокированы до завершения потоков."
+        val activeExecutors = activeProbeExecutors.get()
+        check(activeWorkers == 0 && activeExecutors == 0) {
+            "Предыдущая проверка ещё не освободила рабочие потоки (активных задач: $activeWorkers, пулов: $activeExecutors). " +
+                "Очистка Xray и повторный запуск заблокированы до полного завершения."
         }
         try {
             waitForProbeListenersClosed(indices)
