@@ -154,7 +154,12 @@ class OnPulseVpnService : VpnService() {
                 DiagnosticsLog.error("VPN_SERVICE", "Tunnel start failed", error)
                 Log.e("OnPulse-VPN", "Tunnel start failed", error)
                 stopHealthMonitorLocked()
-                val cleanupError = runCatching { XrayEngine.stop() }.exceptionOrNull()
+                val probeWorkersPending = ServerTester.hasPendingProbeWorkers()
+                val cleanupError = if (probeWorkersPending) {
+                    IllegalStateException("Остановка Xray отложена: потоки предыдущей проверки ещё используют SOCKS-порты")
+                } else {
+                    runCatching { XrayEngine.stop() }.exceptionOrNull()
+                }
                 VpnStatus.setEngineBusy(cleanupError != null)
                 XrayEngine.detachService(this)
                 runCatching { tun?.close() }
