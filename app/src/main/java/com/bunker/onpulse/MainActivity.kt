@@ -1141,10 +1141,13 @@ class MainActivity : ComponentActivity() {
                     if (recovered) {
                         // Never clear a lock that may now belong to a VPN service.
                         val vpnOwnsEngine = VpnStatus.connected.value || XrayEngine.hasAttachedService()
-                        VpnStatus.setEngineBusy(vpnOwnsEngine)
                         if (vpnOwnsEngine) {
+                            VpnStatus.setEngineBusy(true)
                             VpnStatus.update("VPN-сервис уже использует Xray. Проверка не запускалась.", VpnStatus.connected.value)
                         } else {
+                            // recoverStaleProbeEngine released only the stale scan lock
+                            // while still holding the lifecycle lock. Do not clear it again
+                            // here: a VPN start may already have acquired ownership.
                             VpnStatus.update("Xray освобождён. Нажми проверку ещё раз.", false)
                         }
                     } else {
