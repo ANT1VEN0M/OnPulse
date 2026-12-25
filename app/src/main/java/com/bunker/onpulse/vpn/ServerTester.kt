@@ -107,12 +107,20 @@ object ServerTester {
             return
         }
         Thread({
+            var interrupted = false
             try {
-                while (!executor.awaitTermination(1, TimeUnit.MINUTES)) Unit
-            } catch (_: InterruptedException) {
-                Thread.currentThread().interrupt()
+                // An interrupt is not proof that the executor has terminated.
+                // Keep waiting so the global Xray lock cannot be released early.
+                while (!executor.isTerminated) {
+                    try {
+                        executor.awaitTermination(1, TimeUnit.MINUTES)
+                    } catch (_: InterruptedException) {
+                        interrupted = true
+                    }
+                }
             } finally {
                 activeProbeExecutors.decrementAndGet()
+                if (interrupted) Thread.currentThread().interrupt()
             }
         }, "OnPulse-ProbeExecutorDrain").apply { isDaemon = true }.start()
     }
