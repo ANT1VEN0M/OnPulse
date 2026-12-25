@@ -29,11 +29,12 @@ internal object CrashLogCollector {
             )
         }
         Thread({
+            var logcatProcess: java.lang.Process? = null
             try {
                 val pid = Process.myPid().toString()
                 val process = ProcessBuilder(
                     "logcat", "-v", "threadtime", "--pid=$pid"
-                ).redirectErrorStream(true).start()
+                ).redirectErrorStream(true).start().also { logcatProcess = it }
                 var captureRemaining = 0
                 var savedLines = 0
                 OutputStreamWriter(FileOutputStream(file, true), StandardCharsets.UTF_8).buffered().use { writer ->
@@ -76,6 +77,14 @@ internal object CrashLogCollector {
             } catch (error: Throwable) {
                 appendStatus(file, "LOGCAT CAPTURE ERROR: ${error.javaClass.simpleName}: ${error.message}")
             } finally {
+                // If opening/writing the capture file or closing the reader fails,
+                // do not leave the logcat child process running in the background.
+                logcatProcess?.let { child ->
+                    runCatching {
+                        if (child.isAlive) child.destroyForcibly()
+                        child.waitFor()
+                    }
+                }
                 started = false
             }
         }, "OnPulse-CrashLogcat").apply { isDaemon = true }.start()
