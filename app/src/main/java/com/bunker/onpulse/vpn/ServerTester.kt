@@ -98,6 +98,10 @@ object ServerTester {
             XrayEngine.stop()
         }
         check(!XrayEngine.isRunning()) { "Xray не подтвердил остановку после восстановления." }
+        // Release only the stale probe-owned lock while still holding the same
+        // lifecycle lock. A waiting VPN start will acquire the lock afterwards
+        // and reassert engineBusy before touching the native engine.
+        VpnStatus.setEngineBusy(false)
         true
     }
 
