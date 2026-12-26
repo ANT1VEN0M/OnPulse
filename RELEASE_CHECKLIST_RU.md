@@ -10,9 +10,9 @@
 
 ```json
 {
-  "version": "0.5.0",
-  "versionCode": 5,
-  "downloadUrl": "https://github.com/ANT1VEN0M/OnPulse/releases/download/v0.5.0/OnPulse.apk",
+  "version": "0.6.6",
+  "versionCode": 12,
+  "downloadUrl": "https://github.com/ANT1VEN0M/OnPulse/releases/download/v0.6.6/OnPulse.apk",
   "sha256": "<64 hex characters>",
   "releaseNotes": "Что нового в этой версии"
 }
@@ -34,8 +34,9 @@
 
 1. Объединить проверенный PR в `main`.
 2. Убедиться, что Android CI завершился успешно.
-3. Создать тег, совпадающий с версией приложения, например `v0.5.0`.
-4. Workflow соберёт подписанный APK, опубликует его в GitHub Releases и затем обновит `version.json` в `main`.
+3. Создать тег, совпадающий с `versionName` в `app/build.gradle.kts` (для текущей версии — `v0.6.6`). Альтернатива — отправить ветку `publish/vX.Y.Z`.
+4. Workflow `.github/workflows/release.yml` соберёт APK с постоянной подписью, опубликует `OnPulse.apk` в GitHub Releases и только после публикации обновит `version.json` в `main`.
+5. Workflow `.github/workflows/release-signed.yml` — отдельная ручная сборка для получения APK-артефакта (90 дней); она сама не создаёт GitHub Release и не обновляет `version.json`. Не путать её с публичным выпуском.
 
 Если обязательный секрет подписи отсутствует, workflow должен завершиться ошибкой, а не выпускать APK с временной подписью.
 
